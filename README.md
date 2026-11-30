@@ -1,6 +1,6 @@
 # Colab Control — Google Antigravity 零配置原生 Colab 算力控制插件
 
-`colab-control`（v2.0.0）是一个**零外部依赖、零手动配置、全平台兼容（Windows / macOS / Linux）**的 Google Antigravity 原生插件，用于直接管理 Google Colab GPU/TPU 算力、实时监控 CCU 余额、通过原生 WebSocket 远程执行 Python 代码以及直传大文件。
+`colab-control`（v2.1.0）是一个**零外部依赖、零手动配置、全平台兼容（Windows / macOS / Linux）**的 Google Antigravity 原生插件，支持在左侧边栏「插件」面板带专属图标直接打开「额度与授权」界面，点击「1. 发起 Google 授权」即可拉起浏览器登录并实时查看剩余 CCU 额度、调度 GPU/TPU 算力、通过原生 WebSocket 远程执行 Python 代码以及直传大文件。
 
 ## 核心特性
 
@@ -20,6 +20,8 @@ Antigravity-Colab-Plugin-Prompt/
     ├── plugin.json
     ├── mcp_config.json
     ├── README.md
+    ├── assets/
+    │   └── logo.svg
     ├── rules/
     │   └── colab-safety.md
     ├── skills/

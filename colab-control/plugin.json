@@ -1,8 +1,9 @@
 {
   "name": "colab-control",
   "displayName": "Colab Control",
-  "version": "2.0.0",
-  "description": "Google Colab 零配置原生算力控制插件：首次调用自动弹浏览器完成 OAuth 登录与无感续期，基于原生 tun/m 后端调度 GPU/TPU、远程执行 Python、直传大文件，并在设置页实时查看剩余 CCU 额度。",
+  "version": "2.1.0",
+  "logo": "assets/logo.svg",
+  "description": "Google Colab 零配置原生算力控制插件：左侧边栏点击即看剩余 CCU 额度并一键发起 Google 授权，基于原生 tun/m 后端调度 GPU/TPU、远程执行 Python 及直传大文件。",
   "suggestedPrompts": [
     "查看当前 Colab 算力余额、活跃实例与各卡型预估可用时长",
     "打开 Colab 设置与剩余额度面板，完成浏览器一键登录并查看额度",

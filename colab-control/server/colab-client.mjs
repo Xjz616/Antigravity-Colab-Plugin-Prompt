@@ -343,6 +343,7 @@ export async function startBrowserOAuthLogin({
 
   let server = null;
   let timer = null;
+  let activeRedirectUri = '';
   let resolveCompletion;
   let rejectCompletion;
 
@@ -365,6 +366,72 @@ export async function startBrowserOAuthLogin({
       server = null;
     }
     activeOAuthFlow = null;
+  };
+
+  const exchangeCode = async (code, redirectUriOverride) => {
+    const redirectUri = redirectUriOverride || activeRedirectUri;
+    const form = new URLSearchParams({
+      code,
+      client_id: PUBLIC_OAUTH_CONFIG.client_id,
+      client_secret: PUBLIC_OAUTH_CONFIG.client_secret,
+      redirect_uri: redirectUri,
+      grant_type: 'authorization_code',
+      code_verifier: codeVerifier,
+    });
+
+    const tokenRes = await fetch(PUBLIC_OAUTH_CONFIG.token_uri, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+    });
+    const tokenData = await tokenRes.json().catch(() => ({}));
+
+    if (!tokenRes.ok || !tokenData.access_token) {
+      const detail = tokenData.error_description || tokenData.error || `HTTP ${tokenRes.status}`;
+      const msg = `换取 Access Token 失败: ${detail}`;
+      oauthStateSnapshot = {
+        ...oauthStateSnapshot,
+        status: 'error',
+        error: msg,
+      };
+      cleanup();
+      const err = new ColabApiError(msg, { code: 'OAUTH_TOKEN_ERROR' });
+      rejectCompletion(err);
+      throw err;
+    }
+
+    const expiresAt = tokenData.expires_in
+      ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString()
+      : '';
+    const email = await fetchGoogleUserEmail(tokenData.access_token);
+
+    const saved = await saveCredentials({
+      access_token: tokenData.access_token,
+      refresh_token: tokenData.refresh_token || undefined,
+      expires_at: expiresAt || undefined,
+      scope: tokenData.scope || PUBLIC_OAUTH_CONFIG.scopes.join(' '),
+      email: email || undefined,
+    });
+
+    oauthStateSnapshot = {
+      status: 'success',
+      authUrl: oauthStateSnapshot.authUrl,
+      error: null,
+      email: saved.email,
+      startedAt: oauthStateSnapshot.startedAt,
+      completedAt: new Date().toISOString(),
+    };
+
+    const result = {
+      status: 'success',
+      accessToken: tokenData.access_token,
+      email: saved.email,
+      expiresAt: saved.expiresAt,
+      authPath: saved.authPath,
+    };
+    cleanup();
+    resolveCompletion(result);
+    return result;
   };
 
   const flowInfo = await new Promise((resolveStart, rejectStart) => {
@@ -423,79 +490,16 @@ export async function startBrowserOAuthLogin({
 
         const addr = server.address();
         const redirectUri = `http://127.0.0.1:${addr.port}`;
-
-        const form = new URLSearchParams({
-          code,
-          client_id: PUBLIC_OAUTH_CONFIG.client_id,
-          client_secret: PUBLIC_OAUTH_CONFIG.client_secret,
-          redirect_uri: redirectUri,
-          grant_type: 'authorization_code',
-          code_verifier: codeVerifier,
-        });
-
-        const tokenRes = await fetch(PUBLIC_OAUTH_CONFIG.token_uri, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: form.toString(),
-        });
-        const tokenData = await tokenRes.json().catch(() => ({}));
-
-        if (!tokenRes.ok || !tokenData.access_token) {
-          const detail = tokenData.error_description || tokenData.error || `HTTP ${tokenRes.status}`;
-          const msg = `换取 Access Token 失败: ${detail}`;
-          oauthStateSnapshot = {
-            ...oauthStateSnapshot,
-            status: 'error',
-            error: msg,
-          };
-          res.writeHead(500, { 'Content-Type': 'text/html; charset=utf-8' });
-          res.end(
-            `<html><body style="font-family:system-ui,sans-serif;padding:40px;text-align:center">` +
-              `<h2 style="color:#cf222e">登录失败</h2><p>${detail}</p></body></html>`,
-          );
-          cleanup();
-          rejectCompletion(new ColabApiError(msg, { code: 'OAUTH_TOKEN_ERROR' }));
-          return;
-        }
-
-        const expiresAt = tokenData.expires_in
-          ? new Date(Date.now() + Number(tokenData.expires_in) * 1000).toISOString()
-          : '';
-        const email = await fetchGoogleUserEmail(tokenData.access_token);
-
-        const saved = await saveCredentials({
-          access_token: tokenData.access_token,
-          refresh_token: tokenData.refresh_token || undefined,
-          expires_at: expiresAt || undefined,
-          scope: tokenData.scope || PUBLIC_OAUTH_CONFIG.scopes.join(' '),
-          email: email || undefined,
-        });
-
-        oauthStateSnapshot = {
-          status: 'success',
-          authUrl: oauthStateSnapshot.authUrl,
-          error: null,
-          email: saved.email,
-          startedAt: oauthStateSnapshot.startedAt,
-          completedAt: new Date().toISOString(),
-        };
+        const result = await exchangeCode(code, redirectUri);
 
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           '<html><body style="font-family:system-ui,sans-serif;padding:48px;text-align:center;background:#0d1117;color:#e6edf3">' +
             '<h2 style="color:#3fb950">Colab Control 登录成功</h2>' +
-            `<p>${email ? `账号 ${email} 已授权，` : ''}凭证已持久化保存至插件数据目录。</p>` +
+            `<p>${result.email ? `账号 ${result.email} 已授权，` : ''}凭证已持久化保存至插件数据目录。</p>` +
             '<p style="color:#8b949e">现在可以关闭此浏览器标签页并返回 Antigravity。</p>' +
             '</body></html>',
         );
-        cleanup();
-        resolveCompletion({
-          status: 'success',
-          accessToken: tokenData.access_token,
-          email: saved.email,
-          expiresAt: saved.expiresAt,
-          authPath: saved.authPath,
-        });
       } catch (err) {
         const msg = err?.message || String(err);
         oauthStateSnapshot = {
@@ -526,6 +530,7 @@ export async function startBrowserOAuthLogin({
     server.listen(0, '127.0.0.1', () => {
       const addr = server.address();
       const redirectUri = `http://127.0.0.1:${addr.port}`;
+      activeRedirectUri = redirectUri;
       const params = new URLSearchParams({
         client_id: PUBLIC_OAUTH_CONFIG.client_id,
         redirect_uri: redirectUri,
@@ -566,6 +571,10 @@ export async function startBrowserOAuthLogin({
       activeOAuthFlow = {
         completionPromise,
         browserOpened,
+        redirectUri,
+        codeVerifier,
+        state,
+        exchangeCode,
       };
 
       resolveStart({
@@ -584,6 +593,35 @@ export async function startBrowserOAuthLogin({
   }
 
   return completionPromise;
+}
+
+export async function completeBrowserOAuthManual(codeOrUrl) {
+  const raw = String(codeOrUrl || '').trim();
+  if (!raw) {
+    throw new ColabApiError('请提供跳转后的完整回调 URL 或授权码 (code)', {
+      code: 'INVALID_ARGUMENT',
+    });
+  }
+  if (!activeOAuthFlow || typeof activeOAuthFlow.exchangeCode !== 'function') {
+    throw new ColabApiError('当前没有进行中的 OAuth 授权会话，请先点击「1. 发起 Google 授权」', {
+      code: 'NO_ACTIVE_OAUTH_FLOW',
+    });
+  }
+
+  let code = raw;
+  if (/^https?:\/\//i.test(raw) || raw.includes('code=')) {
+    try {
+      const parsed = new URL(raw.startsWith('http') ? raw : `http://127.0.0.1/?${raw.replace(/^\?/, '')}`);
+      const extracted = parsed.searchParams.get('code');
+      if (extracted) {
+        code = extracted;
+      }
+    } catch {
+      // 保留原始输入尝试作为 code
+    }
+  }
+
+  return activeOAuthFlow.exchangeCode(code, activeOAuthFlow.redirectUri);
 }
 
 export async function getValidAccessToken({ interactive = true, forceReauth = false } = {}) {

@@ -4,6 +4,7 @@ import {
   assignRuntime,
   clearCredentials,
   ColabApiError,
+  completeBrowserOAuthManual,
   downloadFile,
   ensureAuthenticated,
   executeCodeOnRuntime,
@@ -25,7 +26,7 @@ import {
 
 const SERVER_INFO = {
   name: 'colab-control',
-  version: '2.0.0',
+  version: '2.1.0',
 };
 
 const SUPPORTED_ACCELERATORS = ['T4', 'L4', 'A100', 'H100', 'G4', 'TPU_V5E1', 'TPU_V6E1', 'CPU'];
@@ -41,8 +42,8 @@ const TOOLS = [
       properties: {
         tab: {
           type: 'string',
-          enum: ['overview', 'login'],
-          description: '可选初始打开的标签页：overview（剩余额度与算力）或 login（账号登录与设置）',
+          enum: ['overview', 'runtimes'],
+          description: '可选初始打开的标签页：overview（额度与授权）或 runtimes（实例与算力）',
         },
       },
       additionalProperties: false,
@@ -53,7 +54,7 @@ const TOOLS = [
       },
       'com.google.antigravity/ui': {
         entrypoints: [
-          { type: 'aux_pane', title: 'Colab 设置与额度' },
+          { type: 'aux_pane', title: 'Colab 算力面板' },
           { type: 'global', title: 'Colab Control' },
         ],
       },
@@ -269,6 +270,19 @@ const TOOLS = [
     _meta: { ui: { visibility: ['app'] } },
   },
   {
+    name: 'colab_ui_oauth_complete',
+    description: 'UI 面板内部工具：粘贴回调 URL 或授权码手动完成 OAuth 授权并刷新最新额度。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        code_or_url: { type: 'string' },
+      },
+      required: ['code_or_url'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'colab_ui_logout',
     description: 'UI 面板内部工具：退出登录并清除本地持久化凭证。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -402,20 +416,15 @@ function formatBalanceText(snapshot, extraPrefix = '') {
 
 async function handleColabOpenSettings(args = {}) {
   const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
-  const initialTab =
-    args.tab === 'login' || args.tab === 'overview'
-      ? args.tab
-      : snapshot.auth?.authenticated
-        ? 'overview'
-        : 'login';
+  const initialTab = args.tab === 'runtimes' ? 'runtimes' : 'overview';
 
   return {
     content: [
       {
         type: 'text',
         text: snapshot.auth?.authenticated
-          ? formatBalanceText(snapshot, '已打开 Colab Control 设置与剩余额度面板。')
-          : '已打开 Colab Control 可视化登录与设置面板（当前未登录，点击界面按钮即可自动打开浏览器完成 Google OAuth 登录）。',
+          ? formatBalanceText(snapshot, '已打开 Colab Control 算力面板。')
+          : '已打开 Colab Control 算力面板（当前未登录，点击「1. 发起 Google 授权」即可拉起浏览器完成授权）。',
       },
     ],
     structuredContent: {
@@ -771,12 +780,24 @@ async function handleUiGetState() {
 
 async function handleUiOAuthStart() {
   const started = await startBrowserOAuthLogin({
-    autoOpen: true,
+    autoOpen: false,
     waitForCompletion: false,
   });
   return {
-    content: [{ type: 'text', text: '已启动零配置 Google OAuth 浏览器登录，请在浏览器中完成授权。' }],
+    content: [{ type: 'text', text: '已生成 Google OAuth 授权链接，请由宿主拉起浏览器完成授权。' }],
     structuredContent: started,
+  };
+}
+
+async function handleUiOAuthComplete(args = {}) {
+  await completeBrowserOAuthManual(args.code_or_url);
+  const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
+  return {
+    content: [{ type: 'text', text: 'Google OAuth 授权已完成，已刷新最新剩余额度。' }],
+    structuredContent: {
+      ...snapshot,
+      oauth: getOAuthSessionStatus(),
+    },
   };
 }
 
@@ -839,6 +860,8 @@ async function dispatchToolCall(name, args) {
       return handleUiOAuthStart();
     case 'colab_ui_oauth_status':
       return handleUiOAuthStatus();
+    case 'colab_ui_oauth_complete':
+      return handleUiOAuthComplete(args);
     case 'colab_ui_logout':
       return handleUiLogout();
     default:
@@ -945,6 +968,11 @@ async function handleRequest(msg) {
                 uri: DASHBOARD_URI,
                 mimeType: DASHBOARD_MIME_TYPE,
                 text: renderDashboardHtml(),
+                _meta: {
+                  ui: {
+                    prefersBorder: false,
+                  },
+                },
               },
             ],
           });

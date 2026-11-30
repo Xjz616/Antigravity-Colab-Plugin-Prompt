@@ -15,13 +15,13 @@ export function renderDashboardHtml() {
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Colab Control 设置与算力仪表盘</title>
+  <title>Colab Control · 算力控制中心</title>
   <style>
     :root {
       color-scheme: light dark;
       --bg: var(--color-background-primary, #ffffff);
-      --bg-card: var(--color-background-secondary, #f6f8fa);
-      --bg-subtle: var(--color-background-tertiary, #eef1f5);
+      --bg-card: var(--color-background-secondary, #f8fafc);
+      --bg-subtle: var(--color-background-tertiary, #eef2f6);
       --text: var(--color-text-primary, #1f2328);
       --text-muted: var(--color-text-secondary, #59636e);
       --border: var(--color-border-primary, #d0d7de);
@@ -31,7 +31,7 @@ export function renderDashboardHtml() {
       --yellow: #bf8700;
       --red: #cf222e;
       --font: var(--font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
-      --radius: 10px;
+      --radius: 12px;
     }
 
     @media (prefers-color-scheme: dark) {
@@ -66,8 +66,8 @@ export function renderDashboardHtml() {
 
     [data-theme="light"] {
       --bg: var(--color-background-primary, #ffffff);
-      --bg-card: var(--color-background-secondary, #f6f8fa);
-      --bg-subtle: var(--color-background-tertiary, #eef1f5);
+      --bg-card: var(--color-background-secondary, #f8fafc);
+      --bg-subtle: var(--color-background-tertiary, #eef2f6);
       --text: var(--color-text-primary, #1f2328);
       --text-muted: var(--color-text-secondary, #59636e);
       --border: var(--color-border-primary, #d0d7de);
@@ -81,59 +81,76 @@ export function renderDashboardHtml() {
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      padding: 14px;
+      padding: 16px;
       background: var(--bg);
       color: var(--text);
       font-family: var(--font);
       font-size: 13px;
-      line-height: 1.45;
+      line-height: 1.5;
+    }
+
+    .app-shell {
+      max-width: 880px;
+      margin: 0 auto;
     }
 
     .header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 10px;
+      gap: 12px;
+      margin-bottom: 12px;
       flex-wrap: wrap;
     }
-    .title-group {
+    .brand {
       display: flex;
       align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
+      gap: 10px;
     }
-    .title {
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, #F9AB00, #E37400);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #fff;
+      font-weight: 800;
+      font-size: 14px;
+      flex-shrink: 0;
+      box-shadow: 0 2px 6px rgba(227, 116, 0, 0.28);
+    }
+    .brand-title {
       font-size: 15px;
       font-weight: 700;
       margin: 0;
     }
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
     .badge {
       display: inline-flex;
       align-items: center;
-      padding: 2px 8px;
+      padding: 3px 10px;
       border-radius: 999px;
       font-size: 11px;
       font-weight: 600;
       background: var(--bg-subtle);
       border: 1px solid var(--border);
-      color: var(--accent);
+      color: var(--text-muted);
     }
     .badge.ok { color: var(--green); border-color: color-mix(in srgb, var(--green) 45%, var(--border)); }
     .badge.warn { color: var(--yellow); border-color: color-mix(in srgb, var(--yellow) 45%, var(--border)); }
     .badge.err { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
 
-    .header-actions {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-
     .tabs {
       display: flex;
       gap: 6px;
-      margin-bottom: 12px;
+      margin-bottom: 14px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 8px;
     }
@@ -142,8 +159,8 @@ export function renderDashboardHtml() {
       border: 1px solid transparent;
       background: transparent;
       color: var(--text-muted);
-      border-radius: 7px;
-      padding: 6px 12px;
+      border-radius: 8px;
+      padding: 6px 14px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -157,38 +174,59 @@ export function renderDashboardHtml() {
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
-    .btn {
-      appearance: none;
-      border: 1px solid var(--border);
+    .card {
       background: var(--bg-card);
-      color: var(--text);
-      border-radius: 7px;
-      padding: 6px 11px;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: opacity 0.15s ease, border-color 0.15s ease;
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 14px 16px;
+      margin-bottom: 12px;
     }
-    .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); color: #fff; }
-    .btn-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
-    .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 12%, transparent); color: var(--red); border-color: var(--red); }
-
-    .banner {
+    .card-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 12px;
-      border-radius: var(--radius);
-      border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
-      background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
-      margin-bottom: 12px;
+      margin-bottom: 10px;
       flex-wrap: wrap;
     }
-    .banner-text { font-size: 12px; }
+    .card-title {
+      font-size: 14px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, opacity 0.15s ease;
+    }
+    .btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+    .btn-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
+    .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); border-color: var(--red); }
+
+    .hint {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 0 0 10px 0;
+    }
 
     .kpi-grid {
       display: grid;
@@ -196,22 +234,22 @@ export function renderDashboardHtml() {
       gap: 10px;
       margin-bottom: 12px;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 560px) {
       .kpi-grid { grid-template-columns: 1fr; }
     }
-    .card {
-      background: var(--bg-card);
+    .kpi-box {
+      background: var(--bg);
       border: 1px solid var(--border);
-      border-radius: var(--radius);
-      padding: 12px;
+      border-radius: 9px;
+      padding: 10px 12px;
     }
     .kpi-label {
       font-size: 11px;
       color: var(--text-muted);
-      margin-bottom: 4px;
+      margin-bottom: 3px;
     }
     .kpi-value {
-      font-size: 22px;
+      font-size: 21px;
       font-weight: 700;
       letter-spacing: -0.02em;
     }
@@ -225,30 +263,13 @@ export function renderDashboardHtml() {
       height: 7px;
       border-radius: 999px;
       background: var(--bg-subtle);
-      margin-top: 8px;
+      margin-top: 7px;
       overflow: hidden;
     }
     .progress-bar {
       height: 100%;
       border-radius: 999px;
       transition: width 0.25s ease;
-    }
-
-    .section { margin-bottom: 12px; }
-    .section-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      margin-bottom: 8px;
-      flex-wrap: wrap;
-    }
-    .section-title {
-      font-size: 12px;
-      font-weight: 700;
-      color: var(--text-muted);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
     }
 
     .bar-list { display: flex; flex-direction: column; gap: 7px; }
@@ -261,7 +282,7 @@ export function renderDashboardHtml() {
     }
     .bar-name { font-weight: 600; }
     .bar-track {
-      height: 9px;
+      height: 8px;
       border-radius: 999px;
       background: var(--bg-subtle);
       overflow: hidden;
@@ -277,43 +298,15 @@ export function renderDashboardHtml() {
       color: var(--text-muted);
     }
 
-    .runtime-list { display: flex; flex-direction: column; gap: 8px; }
-    .runtime-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 8px 10px;
-      border-radius: 8px;
-      background: var(--bg);
-      border: 1px solid var(--border);
-    }
-    .runtime-meta {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-    .runtime-name {
-      font-weight: 600;
-      font-size: 12px;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-    .runtime-sub { font-size: 11px; color: var(--text-muted); }
-    .empty { color: var(--text-muted); font-size: 12px; padding: 6px 0; }
-    .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-
     .kv-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
-    @media (max-width: 520px) {
+    @media (max-width: 560px) {
       .kv-grid { grid-template-columns: 1fr; }
     }
-    .kv-box {
+    .kv-item {
       padding: 8px 10px;
       border-radius: 8px;
       background: var(--bg);
@@ -327,21 +320,10 @@ export function renderDashboardHtml() {
       word-break: break-all;
     }
 
-    .login-hero {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .login-desc {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin: 0;
-    }
-
     .oauth-box {
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 8px;
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 9px;
       background: var(--bg);
       border: 1px dashed var(--accent);
       display: none;
@@ -355,11 +337,44 @@ export function renderDashboardHtml() {
       color: var(--text-muted);
       word-break: break-all;
     }
+    .input-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .input {
+      flex: 1;
+      min-width: 220px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+    }
+    .input:focus { outline: none; border-color: var(--accent); }
+
+    .runtime-list { display: flex; flex-direction: column; gap: 8px; }
+    .runtime-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+    }
+    .runtime-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+    .runtime-name { font-weight: 600; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .runtime-sub { font-size: 11px; color: var(--text-muted); }
+    .empty { color: var(--text-muted); font-size: 12px; padding: 6px 0; }
 
     .status-bar {
-      margin-top: 10px;
-      padding: 8px 10px;
-      border-radius: 7px;
+      margin-top: 8px;
+      padding: 8px 12px;
+      border-radius: 8px;
       font-size: 12px;
       background: var(--bg-subtle);
       color: var(--text-muted);
@@ -371,142 +386,140 @@ export function renderDashboardHtml() {
   </style>
 </head>
 <body>
-  <div class="header">
-    <div class="title-group">
-      <h1 class="title">Colab Control</h1>
-      <span id="authBadge" class="badge warn">检测登录状态...</span>
-      <span id="tierBadge" class="badge">--</span>
-      <span id="miniQuotaBadge" class="badge">剩余 -- CCU</span>
-    </div>
-    <div class="header-actions">
-      <button id="refreshBtn" class="btn">刷新额度</button>
-    </div>
-  </div>
+  <div class="app-shell">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-icon">Co</div>
+        <div>
+          <h1 class="brand-title">Colab Control · 算力控制中心</h1>
+          <p class="brand-sub">零配置 OAuth 授权、实时 CCU 余额监控与 GPU/TPU 调度</p>
+        </div>
+      </div>
+      <div class="btn-row">
+        <span id="tierBadge" class="badge">--</span>
+        <span id="authBadge" class="badge warn">检测中…</span>
+      </div>
+    </header>
 
-  <div class="tabs">
-    <button class="tab-btn active" data-tab="overview">剩余额度与算力</button>
-    <button class="tab-btn" data-tab="login">账号登录与设置</button>
-  </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab-btn active" data-tab="overview" role="tab">额度与授权</button>
+      <button class="tab-btn" data-tab="runtimes" role="tab">实例与算力</button>
+    </nav>
 
-  <!-- Tab 1: 剩余额度与算力 -->
-  <div id="tab-overview" class="tab-panel active">
-    <div id="unauthBanner" class="banner" style="display:none">
-      <div class="banner-text">尚未登录 Google Colab 账号，点击右侧按钮将自动弹出浏览器完成零配置 OAuth 授权。</div>
-      <button id="bannerLoginBtn" class="btn btn-primary">一键打开浏览器登录</button>
-    </div>
-
-    <div class="kpi-grid">
+    <!-- Tab 1: 额度与授权（默认首屏） -->
+    <section id="tab-overview" class="tab-panel active">
       <div class="card">
-        <div class="kpi-label">剩余计算单元 (CCU)</div>
-        <div class="kpi-value"><span id="balanceVal">--</span><span class="kpi-unit">CCU</span></div>
-        <div class="progress-track"><div id="balanceBar" class="progress-bar" style="width:0%"></div></div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">当前消耗速率</div>
-        <div class="kpi-value"><span id="rateVal">--</span><span class="kpi-unit">CU/h</span></div>
-        <div id="etaText" class="kpi-label" style="margin-top:6px;margin-bottom:0">预计续航: --</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">活跃实例数</div>
-        <div class="kpi-value"><span id="activeVal">--</span><span class="kpi-unit">台</span></div>
-        <div id="updatedText" class="kpi-label" style="margin-top:6px;margin-bottom:0">等待同步...</div>
-      </div>
-    </div>
-
-    <div class="card section">
-      <div class="section-header">
-        <span class="section-title">各卡型预估可用时长</span>
-        <span class="kpi-label" style="margin:0">按当前 CCU 余额折算</span>
-      </div>
-      <div id="cardBars" class="bar-list"></div>
-    </div>
-
-    <div class="card section">
-      <div class="section-header">
-        <span class="section-title">活跃运行时实例</span>
-        <button id="stopAllBtn" class="btn btn-danger" style="display:none">一键清空全部</button>
-      </div>
-      <div id="runtimeList" class="runtime-list">
-        <div class="empty">正在等待余额数据...</div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">快捷启动算力</span>
-      </div>
-      <div class="quick-actions">
-        <button class="btn btn-primary" data-accel="T4">启动 T4</button>
-        <button class="btn btn-primary" data-accel="L4">启动 L4</button>
-        <button class="btn" data-accel="A100">启动 A100</button>
-        <button class="btn" data-accel="TPU_V5E1">启动 TPU v5e-1</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- Tab 2: 账号登录与设置 -->
-  <div id="tab-login" class="tab-panel">
-    <div class="card section">
-      <div class="section-header">
-        <span class="section-title">当前账号与剩余额度</span>
-        <div class="quick-actions">
-          <button id="settingsRefreshBtn" class="btn">刷新额度</button>
-          <button id="logoutBtn" class="btn btn-danger" style="display:none">退出登录</button>
+        <div class="card-header">
+          <div class="card-title">
+            <span>账号与剩余额度</span>
+          </div>
+          <button id="refreshBtn" class="btn">刷新额度</button>
         </div>
-      </div>
-      <div class="kv-grid">
-        <div class="kv-box">
-          <div class="kv-k">剩余算力额度 (CCU)</div>
-          <div id="setQuotaVal" class="kv-v">--</div>
-        </div>
-        <div class="kv-box">
-          <div class="kv-k">订阅套餐 / 消耗速率</div>
-          <div id="setTierRateVal" class="kv-v">--</div>
-        </div>
-        <div class="kv-box">
-          <div class="kv-k">Google 账号</div>
-          <div id="setEmailVal" class="kv-v">未登录</div>
-        </div>
-        <div class="kv-box">
-          <div class="kv-k">Access Token 状态</div>
-          <div id="setTokenVal" class="kv-v">未配置</div>
-        </div>
-        <div class="kv-box">
-          <div class="kv-k">自动续期 (Refresh Token)</div>
-          <div id="setRefreshVal" class="kv-v">未启用</div>
-        </div>
-        <div class="kv-box">
-          <div class="kv-k">持久化存储路径</div>
-          <div id="setPathVal" class="kv-v">--</div>
-        </div>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">零配置 Google OAuth 浏览器登录</span>
-      </div>
-      <div class="login-hero">
-        <p class="login-desc">
-          无需填写 Client ID、Token 或 GCP 项目 ID。点击下方按钮将自动打开系统默认浏览器完成 Google 账号授权，凭证自动保存至插件持久化目录并支持无感续期。
+        <p id="quotaHint" class="hint">
+          点击下方「1. 发起 Google 授权」完成登录，授权后自动展示实时 CCU 余额与各卡型可用时长。
         </p>
-        <div class="quick-actions">
-          <button id="startOAuthBtn" class="btn btn-primary">打开浏览器登录 Google 账号</button>
-          <button id="checkOAuthBtn" class="btn" style="display:none">检查登录结果</button>
-        </div>
-      </div>
-      <div id="oauthPendingBox" class="oauth-box">
-        <div id="oauthPendingMsg" style="font-weight:600;font-size:12px;">已弹出默认浏览器，请在网页中完成 Google 账号授权...</div>
-        <div id="oauthUrlText" class="oauth-url"></div>
-        <div class="quick-actions">
-          <button id="openOAuthLinkBtn" class="btn btn-primary">再次打开授权页</button>
-          <button id="copyOAuthLinkBtn" class="btn">复制备用授权链接</button>
-        </div>
-      </div>
-    </div>
-  </div>
 
-  <div id="statusBar" class="status-bar"></div>
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <div class="kpi-label">剩余计算单元 (CCU)</div>
+            <div class="kpi-value"><span id="balanceVal">--</span><span class="kpi-unit">CCU</span></div>
+            <div class="progress-track"><div id="balanceBar" class="progress-bar" style="width:0%"></div></div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">当前消耗速率</div>
+            <div class="kpi-value"><span id="rateVal">--</span><span class="kpi-unit">CU/h</span></div>
+            <div id="etaText" class="kpi-label" style="margin-top:6px;margin-bottom:0">预计续航: --</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">活跃实例数</div>
+            <div class="kpi-value"><span id="activeVal">--</span><span class="kpi-unit">台</span></div>
+            <div id="updatedText" class="kpi-label" style="margin-top:6px;margin-bottom:0">等待同步…</div>
+          </div>
+        </div>
+
+        <div id="cardBars" class="bar-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>Google 账号授权</span></div>
+          <div class="btn-row">
+            <button id="startOAuthBtn" class="btn btn-primary">1. 发起 Google 授权</button>
+            <button id="authManageBtn" class="btn">授权管理</button>
+            <button id="logoutBtn" class="btn btn-danger" style="display:none">退出登录</button>
+          </div>
+        </div>
+        <p class="hint">
+          点击「1. 发起 Google 授权」在浏览器中登录 Google 账号并同意授权，完成后自动回调保存凭证并支持无感续期，无需填写 Client ID、Token 或 GCP 项目 ID。
+        </p>
+
+        <div class="kv-grid">
+          <div class="kv-item">
+            <div class="kv-k">Google 账号</div>
+            <div id="setEmailVal" class="kv-v">未授权</div>
+          </div>
+          <div class="kv-item">
+            <div class="kv-k">Access Token 状态</div>
+            <div id="setTokenVal" class="kv-v">未配置</div>
+          </div>
+          <div class="kv-item">
+            <div class="kv-k">自动续期 (Refresh Token)</div>
+            <div id="setRefreshVal" class="kv-v">未启用</div>
+          </div>
+          <div class="kv-item">
+            <div class="kv-k">持久化存储路径</div>
+            <div id="setPathVal" class="kv-v">--</div>
+          </div>
+        </div>
+
+        <div id="oauthPendingBox" class="oauth-box">
+          <div id="oauthPendingMsg" style="font-weight:600;font-size:12px;">
+            已发起授权请求，请在打开的浏览器窗口中登录 Google 并点击允许…
+          </div>
+          <div id="oauthUrlText" class="oauth-url"></div>
+          <div class="btn-row">
+            <button id="openOAuthLinkBtn" class="btn btn-primary">再次打开授权页</button>
+            <button id="copyOAuthLinkBtn" class="btn">复制授权链接</button>
+            <button id="checkOAuthBtn" class="btn">检查登录结果</button>
+          </div>
+          <div class="input-row">
+            <input id="manualCodeInput" class="input" type="text" placeholder="若浏览器未自动跳转，可粘贴跳转地址栏 URL 或 code" />
+            <button id="submitCodeBtn" class="btn">提交完成授权</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 2: 实例与算力 -->
+    <section id="tab-runtimes" class="tab-panel">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>活跃运行时实例</span></div>
+          <div class="btn-row">
+            <button id="refreshRuntimesBtn" class="btn">刷新列表</button>
+            <button id="stopAllBtn" class="btn btn-danger" style="display:none">一键清空全部</button>
+          </div>
+        </div>
+        <div id="runtimeList" class="runtime-list">
+          <div class="empty">正在读取活跃运行时…</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>快捷启动算力</span></div>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" data-accel="T4">启动 T4</button>
+          <button class="btn btn-primary" data-accel="L4">启动 L4</button>
+          <button class="btn" data-accel="A100">启动 A100</button>
+          <button class="btn" data-accel="TPU_V5E1">启动 TPU v5e-1</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="statusBar" class="status-bar"></div>
+  </div>
 
   <script>
     (function () {
@@ -514,10 +527,8 @@ export function renderDashboardHtml() {
       let rpcId = 1;
       const pending = new Map();
       let busy = false;
-      let hostCapabilities = {};
       let oauthPollTimer = null;
       let latestAuthUrl = '';
-      let hasReceivedToolResult = false;
 
       function postRpc(msg) {
         window.parent.postMessage(msg, '*');
@@ -551,11 +562,12 @@ export function renderDashboardHtml() {
       }
 
       function switchTab(tabName) {
+        const target = tabName === 'runtimes' ? 'runtimes' : 'overview';
         document.querySelectorAll('.tab-btn').forEach((btn) => {
-          btn.classList.toggle('active', btn.getAttribute('data-tab') === tabName);
+          btn.classList.toggle('active', btn.getAttribute('data-tab') === target);
         });
         document.querySelectorAll('.tab-panel').forEach((panel) => {
-          panel.classList.toggle('active', panel.id === 'tab-' + tabName);
+          panel.classList.toggle('active', panel.id === 'tab-' + target);
         });
         reportSize();
       }
@@ -594,17 +606,17 @@ export function renderDashboardHtml() {
         const authed = Boolean(auth.authenticated);
         const authBadge = document.getElementById('authBadge');
         if (authed) {
-          authBadge.textContent = auth.email || (auth.isExpired ? 'Token 待续期' : '已登录');
+          authBadge.textContent = auth.email || (auth.isExpired ? 'Token 待续期' : '已授权');
           authBadge.className = 'badge ' + (auth.isExpired && !auth.hasRefreshToken ? 'warn' : 'ok');
         } else {
-          authBadge.textContent = '未登录';
-          authBadge.className = 'badge err';
+          authBadge.textContent = '未授权';
+          authBadge.className = 'badge warn';
         }
 
-        document.getElementById('unauthBanner').style.display = authed ? 'none' : 'flex';
+        document.getElementById('quotaHint').style.display = authed ? 'none' : 'block';
         document.getElementById('logoutBtn').style.display = authed ? 'inline-flex' : 'none';
 
-        document.getElementById('setEmailVal').textContent = auth.email || (authed ? '已授权账号' : '未登录');
+        document.getElementById('setEmailVal').textContent = auth.email || (authed ? '已授权账号' : '未授权');
         document.getElementById('setTokenVal').textContent = authed ? auth.maskedToken : '未配置';
         document.getElementById('setRefreshVal').textContent = auth.hasRefreshToken
           ? '已启用' + (auth.expiresAt ? '（过期: ' + new Date(auth.expiresAt).toLocaleString() + '）' : '')
@@ -617,8 +629,10 @@ export function renderDashboardHtml() {
         if (data.auth) {
           renderAuth(data.auth);
         }
-        if (data.initialTab === 'login' || data.initialTab === 'overview') {
-          switchTab(data.initialTab);
+        if (data.initialTab === 'runtimes') {
+          switchTab('runtimes');
+        } else if (data.initialTab === 'overview' || data.initialTab === 'login') {
+          switchTab('overview');
         }
 
         const hasBalanceFields =
@@ -634,12 +648,9 @@ export function renderDashboardHtml() {
           const tier = data.subscriptionTier || 'Free';
 
           document.getElementById('tierBadge').textContent = tier;
-          document.getElementById('miniQuotaBadge').textContent = '剩余 ' + balance.toFixed(2) + ' CCU';
           document.getElementById('balanceVal').textContent = balance.toFixed(2);
           document.getElementById('rateVal').textContent = rate.toFixed(2);
           document.getElementById('activeVal').textContent = String(activeCount);
-          document.getElementById('setQuotaVal').textContent = balance.toFixed(2) + ' CCU';
-          document.getElementById('setTierRateVal').textContent = tier + ' · ' + rate.toFixed(2) + ' CU/h';
           document.getElementById('updatedText').textContent = data.updatedAt
             ? '更新于 ' + new Date(data.updatedAt).toLocaleTimeString()
             : '已同步';
@@ -713,7 +724,7 @@ export function renderDashboardHtml() {
         if (busy && !silent) return null;
         if (!silent) {
           setBusy(true);
-          setStatus('正在执行 ' + name + ' ...');
+          setStatus('正在执行 ' + name + ' …');
         }
         try {
           const res = await sendRequest('tools/call', { name, arguments: args || {} });
@@ -740,12 +751,10 @@ export function renderDashboardHtml() {
       async function openExternalUrl(url) {
         if (!url) return;
         try {
-          if (hostCapabilities && hostCapabilities.openLinks) {
-            await sendRequest('ui/open-link', { url });
-            return;
-          }
+          await sendRequest('ui/open-link', { url });
+          return;
         } catch {
-          // ignore
+          // 降级使用 window.open
         }
         window.open(url, '_blank', 'noopener,noreferrer');
       }
@@ -765,9 +774,8 @@ export function renderDashboardHtml() {
         if (st === 'success') {
           stopOAuthPolling();
           document.getElementById('oauthPendingBox').classList.remove('visible');
-          document.getElementById('checkOAuthBtn').style.display = 'none';
-          setStatus('Google OAuth 登录成功，已自动刷新最新剩余额度！', 'success');
-          switchTab('overview');
+          document.getElementById('manualCodeInput').value = '';
+          setStatus('Google 授权成功，已自动刷新最新剩余额度！', 'success');
         } else if (st === 'error') {
           stopOAuthPolling();
           document.getElementById('oauthPendingMsg').textContent = sc.oauth.error || 'OAuth 授权失败';
@@ -776,20 +784,15 @@ export function renderDashboardHtml() {
       }
 
       async function startZeroConfigOAuth() {
-        switchTab('login');
         const res = await callTool('colab_ui_oauth_start', {});
         const sc = res && res.structuredContent;
         if (res && !res.isError && sc && sc.authUrl) {
           latestAuthUrl = sc.authUrl;
           document.getElementById('oauthUrlText').textContent = sc.authUrl;
-          document.getElementById('oauthPendingMsg').textContent = sc.browserOpened
-            ? '已自动打开默认浏览器，请在网页中完成 Google 账号授权...'
-            : '请点击下方「再次打开授权页」或复制链接在浏览器中完成授权...';
+          document.getElementById('oauthPendingMsg').textContent =
+            '已拉起默认浏览器，请在网页中登录 Google 账号并点击允许…';
           document.getElementById('oauthPendingBox').classList.add('visible');
-          document.getElementById('checkOAuthBtn').style.display = 'inline-flex';
-          if (!sc.browserOpened) {
-            await openExternalUrl(sc.authUrl);
-          }
+          await openExternalUrl(sc.authUrl);
           stopOAuthPolling();
           oauthPollTimer = setInterval(pollOAuthStatusOnce, 2000);
           reportSize();
@@ -800,14 +803,16 @@ export function renderDashboardHtml() {
         btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
       });
 
-      document.getElementById('bannerLoginBtn').addEventListener('click', startZeroConfigOAuth);
       document.getElementById('startOAuthBtn').addEventListener('click', startZeroConfigOAuth);
+      document.getElementById('authManageBtn').addEventListener('click', () => {
+        openExternalUrl('https://myaccount.google.com/permissions');
+      });
 
       async function refreshAll() {
         await callTool('colab_ui_get_state', {});
       }
       document.getElementById('refreshBtn').addEventListener('click', refreshAll);
-      document.getElementById('settingsRefreshBtn').addEventListener('click', refreshAll);
+      document.getElementById('refreshRuntimesBtn').addEventListener('click', refreshAll);
 
       document.getElementById('stopAllBtn').addEventListener('click', () => {
         callTool('colab_stop_runtime', { stop_all: true });
@@ -830,6 +835,7 @@ export function renderDashboardHtml() {
 
       document.getElementById('logoutBtn').addEventListener('click', async () => {
         stopOAuthPolling();
+        document.getElementById('oauthPendingBox').classList.remove('visible');
         await callTool('colab_ui_logout', {});
       });
 
@@ -839,9 +845,24 @@ export function renderDashboardHtml() {
         if (!latestAuthUrl) return;
         try {
           await navigator.clipboard.writeText(latestAuthUrl);
-          setStatus('授权链接已复制到剪贴板，请粘贴到浏览器打开。', 'success');
+          setStatus('授权链接已复制到剪贴板。', 'success');
         } catch {
           setStatus('复制失败，请手动选中上方链接复制。', 'error');
+        }
+      });
+
+      document.getElementById('submitCodeBtn').addEventListener('click', async () => {
+        const codeOrUrl = document.getElementById('manualCodeInput').value.trim();
+        if (!codeOrUrl) {
+          setStatus('请先粘贴跳转后的完整 URL 或 code', 'error');
+          return;
+        }
+        const res = await callTool('colab_ui_oauth_complete', { code_or_url: codeOrUrl });
+        if (res && !res.isError) {
+          stopOAuthPolling();
+          document.getElementById('oauthPendingBox').classList.remove('visible');
+          document.getElementById('manualCodeInput').value = '';
+          setStatus('授权已完成，已刷新最新剩余额度！', 'success');
         }
       });
 
@@ -868,7 +889,6 @@ export function renderDashboardHtml() {
         }
 
         if (msg.method === 'ui/notifications/tool-result') {
-          hasReceivedToolResult = true;
           const payload = msg.params && (msg.params.structuredContent || (msg.params.result && msg.params.result.structuredContent));
           if (payload) renderData(payload);
         }
@@ -887,19 +907,14 @@ export function renderDashboardHtml() {
 
       sendRequest('ui/initialize', {
         protocolVersion: '2026-01-26',
-        appInfo: { name: 'colab-control-dashboard', version: '2.0.0' },
+        appInfo: { name: 'colab-control-dashboard', version: '2.1.0' },
         appCapabilities: {},
       })
         .then((res) => {
-          if (res && res.hostCapabilities) hostCapabilities = res.hostCapabilities;
           if (res && res.hostContext) applyHostContext(res.hostContext);
           sendNotification('ui/notifications/initialized', {});
           reportSize();
-          setTimeout(() => {
-            if (!hasReceivedToolResult) {
-              callTool('colab_ui_get_state', {}, { silent: true });
-            }
-          }, 250);
+          callTool('colab_ui_get_state', {}, { silent: true });
         })
         .catch(() => {
           // 独立预览模式忽略握手失败
