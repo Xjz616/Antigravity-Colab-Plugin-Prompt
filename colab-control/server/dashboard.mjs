@@ -163,7 +163,7 @@ export function renderDashboardHtml() {
       background: var(--bg-card);
       color: var(--text);
       border-radius: 7px;
-      padding: 5px 10px;
+      padding: 6px 11px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
@@ -183,8 +183,8 @@ export function renderDashboardHtml() {
       gap: 10px;
       padding: 10px 12px;
       border-radius: var(--radius);
-      border: 1px solid color-mix(in srgb, var(--yellow) 45%, var(--border));
-      background: color-mix(in srgb, var(--yellow) 10%, var(--bg-card));
+      border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+      background: color-mix(in srgb, var(--accent) 10%, var(--bg-card));
       margin-bottom: 12px;
       flex-wrap: wrap;
     }
@@ -305,30 +305,6 @@ export function renderDashboardHtml() {
     .empty { color: var(--text-muted); font-size: 12px; padding: 6px 0; }
     .quick-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
-    .form-grid {
-      display: grid;
-      grid-template-columns: 1fr;
-      gap: 10px;
-    }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 12px; font-weight: 600; }
-    .field-hint { font-size: 11px; color: var(--text-muted); }
-    .input-row { display: flex; gap: 6px; align-items: center; }
-    .input {
-      width: 100%;
-      padding: 7px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 12px;
-    }
-    .input:focus {
-      outline: none;
-      border-color: var(--accent);
-    }
-
     .kv-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -351,15 +327,26 @@ export function renderDashboardHtml() {
       word-break: break-all;
     }
 
+    .login-hero {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .login-desc {
+      font-size: 12px;
+      color: var(--text-muted);
+      margin: 0;
+    }
+
     .oauth-box {
-      margin-top: 8px;
-      padding: 8px 10px;
+      margin-top: 10px;
+      padding: 10px;
       border-radius: 8px;
       background: var(--bg);
       border: 1px dashed var(--accent);
       display: none;
       flex-direction: column;
-      gap: 6px;
+      gap: 8px;
     }
     .oauth-box.visible { display: flex; }
     .oauth-url {
@@ -404,8 +391,8 @@ export function renderDashboardHtml() {
   <!-- Tab 1: 剩余额度与算力 -->
   <div id="tab-overview" class="tab-panel active">
     <div id="unauthBanner" class="banner" style="display:none">
-      <div class="banner-text">尚未登录 Google Colab 账号，请先完成授权以查看实时 CCU 余额与管理 GPU/TPU 实例。</div>
-      <button id="goLoginBtn" class="btn btn-primary">前往可视化登录</button>
+      <div class="banner-text">尚未登录 Google Colab 账号，点击右侧按钮将自动弹出浏览器完成零配置 OAuth 授权。</div>
+      <button id="bannerLoginBtn" class="btn btn-primary">一键打开浏览器登录</button>
     </div>
 
     <div class="kpi-grid">
@@ -477,85 +464,43 @@ export function renderDashboardHtml() {
           <div id="setTierRateVal" class="kv-v">--</div>
         </div>
         <div class="kv-box">
-          <div class="kv-k">Access Token 状态</div>
-          <div id="setTokenVal" class="kv-v">未配置</div>
+          <div class="kv-k">Google 账号</div>
+          <div id="setEmailVal" class="kv-v">未登录</div>
         </div>
         <div class="kv-box">
-          <div class="kv-k">GCP Quota Project</div>
-          <div id="setProjectVal" class="kv-v">未配置</div>
+          <div class="kv-k">Access Token 状态</div>
+          <div id="setTokenVal" class="kv-v">未配置</div>
         </div>
         <div class="kv-box">
           <div class="kv-k">自动续期 (Refresh Token)</div>
           <div id="setRefreshVal" class="kv-v">未启用</div>
         </div>
         <div class="kv-box">
-          <div class="kv-k">持久化存储位置</div>
+          <div class="kv-k">持久化存储路径</div>
           <div id="setPathVal" class="kv-v">--</div>
         </div>
       </div>
     </div>
 
-    <div class="card section">
+    <div class="card">
       <div class="section-header">
-        <span class="section-title">方式一：浏览器 Google OAuth 一键登录（推荐，支持自动续期）</span>
+        <span class="section-title">零配置 Google OAuth 浏览器登录</span>
       </div>
-      <div class="form-grid">
-        <div class="field">
-          <label for="oauthClientId">Google OAuth Client ID（桌面应用类型）</label>
-          <input id="oauthClientId" class="input" type="text" placeholder="例如 1234567890-xxxx.apps.googleusercontent.com" />
-          <div class="field-hint">在 GCP Console → API 和服务 → 凭据 中创建「桌面应用」OAuth 2.0 客户端 ID，并启用 colaboratory.googleapis.com。</div>
-        </div>
-        <div class="field">
-          <label for="oauthClientSecret">OAuth Client Secret（如桌面应用凭据包含则填写，可选）</label>
-          <input id="oauthClientSecret" class="input" type="password" placeholder="可选，留空表示纯 PKCE" />
-        </div>
-        <div class="field">
-          <label for="oauthProject">GCP Quota Project ID</label>
-          <input id="oauthProject" class="input" type="text" placeholder="已启用 colaboratory.googleapis.com 的 GCP 项目 ID" />
-        </div>
+      <div class="login-hero">
+        <p class="login-desc">
+          无需填写 Client ID、Token 或 GCP 项目 ID。点击下方按钮将自动打开系统默认浏览器完成 Google 账号授权，凭证自动保存至插件持久化目录并支持无感续期。
+        </p>
         <div class="quick-actions">
-          <button id="startOAuthBtn" class="btn btn-primary">打开浏览器一键登录</button>
+          <button id="startOAuthBtn" class="btn btn-primary">打开浏览器登录 Google 账号</button>
           <button id="checkOAuthBtn" class="btn" style="display:none">检查登录结果</button>
         </div>
       </div>
       <div id="oauthPendingBox" class="oauth-box">
-        <div id="oauthPendingMsg" style="font-weight:600;font-size:12px;">正在等待浏览器完成 Google 授权...</div>
+        <div id="oauthPendingMsg" style="font-weight:600;font-size:12px;">已弹出默认浏览器，请在网页中完成 Google 账号授权...</div>
         <div id="oauthUrlText" class="oauth-url"></div>
         <div class="quick-actions">
-          <button id="openOAuthLinkBtn" class="btn btn-primary">重新打开授权页</button>
-          <button id="copyOAuthLinkBtn" class="btn">复制授权链接</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="card section">
-      <div class="section-header">
-        <span class="section-title">方式二：从本机 gcloud CLI 一键导入</span>
-      </div>
-      <div class="field-hint" style="margin-bottom:8px;">若本机已安装 Google Cloud CLI 并登录，可直接一键读取当前账号的 Access Token 与默认项目 ID。</div>
-      <div class="quick-actions">
-        <button id="gcloudImportBtn" class="btn">从 gcloud 一键导入凭证</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <div class="section-header">
-        <span class="section-title">方式三：手动填入 Access Token 与 Quota Project</span>
-      </div>
-      <div class="form-grid">
-        <div class="field">
-          <label for="manualToken">COLAB_ACCESS_TOKEN</label>
-          <div class="input-row">
-            <input id="manualToken" class="input" type="password" placeholder="粘贴携带 colaboratory scope 的 Bearer Token" />
-            <button id="toggleTokenBtn" class="btn" type="button">显示</button>
-          </div>
-        </div>
-        <div class="field">
-          <label for="manualProject">COLAB_QUOTA_PROJECT</label>
-          <input id="manualProject" class="input" type="text" placeholder="输入已启用 colaboratory.googleapis.com 的 GCP 项目 ID" />
-        </div>
-        <div class="quick-actions">
-          <button id="saveManualBtn" class="btn btn-primary">保存并验证剩余额度</button>
+          <button id="openOAuthLinkBtn" class="btn btn-primary">再次打开授权页</button>
+          <button id="copyOAuthLinkBtn" class="btn">复制备用授权链接</button>
         </div>
       </div>
     </div>
@@ -631,7 +576,7 @@ export function renderDashboardHtml() {
       function setBusy(state) {
         busy = state;
         document.querySelectorAll('button').forEach((btn) => {
-          if (btn.id === 'toggleTokenBtn' || btn.classList.contains('tab-btn')) return;
+          if (btn.classList.contains('tab-btn')) return;
           btn.disabled = state;
         });
       }
@@ -648,33 +593,23 @@ export function renderDashboardHtml() {
         if (!auth || typeof auth !== 'object') return;
         const authed = Boolean(auth.authenticated);
         const authBadge = document.getElementById('authBadge');
-        authBadge.textContent = authed ? (auth.isExpired ? 'Token 已过期' : '已登录') : '未登录';
-        authBadge.className = 'badge ' + (authed ? (auth.isExpired ? 'warn' : 'ok') : 'err');
+        if (authed) {
+          authBadge.textContent = auth.email || (auth.isExpired ? 'Token 待续期' : '已登录');
+          authBadge.className = 'badge ' + (auth.isExpired && !auth.hasRefreshToken ? 'warn' : 'ok');
+        } else {
+          authBadge.textContent = '未登录';
+          authBadge.className = 'badge err';
+        }
 
         document.getElementById('unauthBanner').style.display = authed ? 'none' : 'flex';
         document.getElementById('logoutBtn').style.display = authed ? 'inline-flex' : 'none';
 
-        document.getElementById('setTokenVal').textContent = authed
-          ? auth.maskedToken + ' (' + auth.tokenSource + ')'
-          : '未配置';
-        document.getElementById('setProjectVal').textContent = auth.quotaProject
-          ? auth.quotaProject + ' (' + auth.projectSource + ')'
-          : '未配置';
+        document.getElementById('setEmailVal').textContent = auth.email || (authed ? '已授权账号' : '未登录');
+        document.getElementById('setTokenVal').textContent = authed ? auth.maskedToken : '未配置';
         document.getElementById('setRefreshVal').textContent = auth.hasRefreshToken
           ? '已启用' + (auth.expiresAt ? '（过期: ' + new Date(auth.expiresAt).toLocaleString() + '）' : '')
           : '未启用';
         document.getElementById('setPathVal').textContent = auth.authPath || '--';
-
-        const clientIdInput = document.getElementById('oauthClientId');
-        if (auth.oauthClientId && !clientIdInput.value) {
-          clientIdInput.value = auth.oauthClientId;
-        }
-        const oauthProjInput = document.getElementById('oauthProject');
-        const manualProjInput = document.getElementById('manualProject');
-        if (auth.quotaProject) {
-          if (!oauthProjInput.value) oauthProjInput.value = auth.quotaProject;
-          if (!manualProjInput.value) manualProjInput.value = auth.quotaProject;
-        }
       }
 
       function renderData(data) {
@@ -696,7 +631,7 @@ export function renderDashboardHtml() {
           const rate = Number(data.consumptionRateHourly ?? 0);
           const runtimes = Array.isArray(data.runtimes) ? data.runtimes : [];
           const activeCount = Number(data.assignmentsCount ?? runtimes.length);
-          const tier = data.subscriptionTier || 'Unknown';
+          const tier = data.subscriptionTier || 'Free';
 
           document.getElementById('tierBadge').textContent = tier;
           document.getElementById('miniQuotaBadge').textContent = '剩余 ' + balance.toFixed(2) + ' CCU';
@@ -752,14 +687,14 @@ export function renderDashboardHtml() {
             listEl.innerHTML = '<div class="empty">当前没有活跃的 Colab 运行时实例。</div>';
           } else {
             listEl.innerHTML = runtimes.map((rt) => {
-              const id = rt.name || rt.id || rt.runtime || 'unknown';
-              const accel = rt.accelerator || rt.acceleratorType || 'CPU';
-              const state = rt.state || 'RUNNING';
+              const id = rt.endpoint || rt.name || rt.id || 'unknown';
+              const accel = rt.accelerator || 'CPU';
+              const shape = rt.machineShape === 1 ? 'High-RAM' : 'Standard';
               return (
                 '<div class="runtime-item">' +
                   '<div class="runtime-meta">' +
                     '<div class="runtime-name" title="' + escapeHtml(id) + '">' + escapeHtml(id) + '</div>' +
-                    '<div class="runtime-sub">' + escapeHtml(accel) + ' · ' + escapeHtml(state) + '</div>' +
+                    '<div class="runtime-sub">' + escapeHtml(accel) + ' · ' + escapeHtml(shape) + '</div>' +
                   '</div>' +
                   '<button class="btn btn-danger" data-stop="' + escapeHtml(id) + '">释放销毁</button>' +
                 '</div>'
@@ -810,7 +745,7 @@ export function renderDashboardHtml() {
             return;
           }
         } catch {
-          // 回退到 window.open
+          // ignore
         }
         window.open(url, '_blank', 'noopener,noreferrer');
       }
@@ -840,11 +775,33 @@ export function renderDashboardHtml() {
         }
       }
 
+      async function startZeroConfigOAuth() {
+        switchTab('login');
+        const res = await callTool('colab_ui_oauth_start', {});
+        const sc = res && res.structuredContent;
+        if (res && !res.isError && sc && sc.authUrl) {
+          latestAuthUrl = sc.authUrl;
+          document.getElementById('oauthUrlText').textContent = sc.authUrl;
+          document.getElementById('oauthPendingMsg').textContent = sc.browserOpened
+            ? '已自动打开默认浏览器，请在网页中完成 Google 账号授权...'
+            : '请点击下方「再次打开授权页」或复制链接在浏览器中完成授权...';
+          document.getElementById('oauthPendingBox').classList.add('visible');
+          document.getElementById('checkOAuthBtn').style.display = 'inline-flex';
+          if (!sc.browserOpened) {
+            await openExternalUrl(sc.authUrl);
+          }
+          stopOAuthPolling();
+          oauthPollTimer = setInterval(pollOAuthStatusOnce, 2000);
+          reportSize();
+        }
+      }
+
       document.querySelectorAll('.tab-btn').forEach((btn) => {
         btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
       });
 
-      document.getElementById('goLoginBtn').addEventListener('click', () => switchTab('login'));
+      document.getElementById('bannerLoginBtn').addEventListener('click', startZeroConfigOAuth);
+      document.getElementById('startOAuthBtn').addEventListener('click', startZeroConfigOAuth);
 
       async function refreshAll() {
         await callTool('colab_ui_get_state', {});
@@ -871,74 +828,9 @@ export function renderDashboardHtml() {
         callTool('colab_stop_runtime', { runtime });
       });
 
-      document.getElementById('toggleTokenBtn').addEventListener('click', () => {
-        const input = document.getElementById('manualToken');
-        const btn = document.getElementById('toggleTokenBtn');
-        if (input.type === 'password') {
-          input.type = 'text';
-          btn.textContent = '隐藏';
-        } else {
-          input.type = 'password';
-          btn.textContent = '显示';
-        }
-      });
-
-      document.getElementById('saveManualBtn').addEventListener('click', async () => {
-        const access_token = document.getElementById('manualToken').value.trim();
-        const quota_project = document.getElementById('manualProject').value.trim();
-        if (!access_token && !quota_project) {
-          setStatus('请至少填入 Access Token 或 Quota Project', 'error');
-          return;
-        }
-        const res = await callTool('colab_set_credentials', {
-          ...(access_token ? { access_token } : {}),
-          ...(quota_project ? { quota_project } : {}),
-        });
-        if (res && !res.isError) {
-          document.getElementById('manualToken').value = '';
-          await callTool('colab_ui_get_state', {});
-        }
-      });
-
-      document.getElementById('gcloudImportBtn').addEventListener('click', async () => {
-        const quota_project =
-          document.getElementById('manualProject').value.trim() ||
-          document.getElementById('oauthProject').value.trim();
-        const res = await callTool('colab_ui_gcloud_login', {
-          ...(quota_project ? { quota_project } : {}),
-        });
-        if (res && !res.isError) {
-          await callTool('colab_ui_get_state', {});
-        }
-      });
-
       document.getElementById('logoutBtn').addEventListener('click', async () => {
         stopOAuthPolling();
-        await callTool('colab_ui_clear_credentials', {});
-        await callTool('colab_ui_get_state', {});
-      });
-
-      document.getElementById('startOAuthBtn').addEventListener('click', async () => {
-        const client_id = document.getElementById('oauthClientId').value.trim();
-        const client_secret = document.getElementById('oauthClientSecret').value.trim();
-        const quota_project = document.getElementById('oauthProject').value.trim();
-        const res = await callTool('colab_ui_oauth_start', {
-          client_id,
-          ...(client_secret ? { client_secret } : {}),
-          ...(quota_project ? { quota_project } : {}),
-        });
-        const sc = res && res.structuredContent;
-        if (res && !res.isError && sc && sc.authUrl) {
-          latestAuthUrl = sc.authUrl;
-          document.getElementById('oauthUrlText').textContent = sc.authUrl;
-          document.getElementById('oauthPendingMsg').textContent = '已启动本地回调服务，请在浏览器中完成 Google 账号授权...';
-          document.getElementById('oauthPendingBox').classList.add('visible');
-          document.getElementById('checkOAuthBtn').style.display = 'inline-flex';
-          await openExternalUrl(sc.authUrl);
-          stopOAuthPolling();
-          oauthPollTimer = setInterval(pollOAuthStatusOnce, 2000);
-          reportSize();
-        }
+        await callTool('colab_ui_logout', {});
       });
 
       document.getElementById('checkOAuthBtn').addEventListener('click', pollOAuthStatusOnce);
@@ -995,7 +887,7 @@ export function renderDashboardHtml() {
 
       sendRequest('ui/initialize', {
         protocolVersion: '2026-01-26',
-        appInfo: { name: 'colab-control-dashboard', version: '1.1.0' },
+        appInfo: { name: 'colab-control-dashboard', version: '2.0.0' },
         appCapabilities: {},
       })
         .then((res) => {

@@ -1,30 +1,33 @@
 ---
 name: colab-compute
-description: 使用 Google Colab 原生算力控制插件查询 CCU 余额、自动调度 GPU/TPU 运行时、远程执行 Python 代码、直传大文件并自动销毁实例。当用户需要在 Colab 上跑 GPU/TPU 任务、查看算力余额或管理 Colab 运行时使用。
+description: 使用 Google Colab 零配置原生算力控制插件：首次调用自动弹浏览器完成 OAuth 登录，查询 CCU 余额、自动调度 GPU/TPU 运行时、通过原生 WebSocket 远程执行 Python 代码、直传大文件并自动销毁实例。
 ---
 
 # Colab Compute 技能操作指南
 
-本技能用于指导 Agent 安全、高效、低成本地使用 `colab-control` 插件提供的 9 个核心 MCP 工具。
+本技能用于指导 Agent 安全、高效、低成本地使用 `colab-control`（v2.0.0）提供的 10 个核心 MCP 工具。
 
 ## 工具速查
 
 | 工具名 | 用途 |
 | :--- | :--- |
-| `colab_open_settings` | 打开可视化设置与剩余额度面板（支持侧边栏/全局页），进行浏览器 OAuth 登录、gcloud 导入或手动保存 Token，并直接查看剩余 CCU 额度 |
-| `colab_balance` | 并发查询 CCU 余额、消耗速率、订阅等级与活跃实例，渲染交互式仪表盘 |
-| `colab_list_specs` | 列出当前账号有资格申请的 CPU / GPU / TPU 规格 |
-| `colab_auto_run` | 一键自动调度：查余额 -> 复用或开卡（默认 L4 回退 T4）-> 执行 -> 自动销毁新卡 |
-| `colab_create_runtime` | 手动按卡型创建运行时（`T4` / `L4` / `A100` / `TPU_V5E1` / `CPU`） |
-| `colab_exec` | 在指定 `runtime` 或 `session` 中执行 Python 代码（支持 `DEADLINE_EXCEEDED` 自动重连） |
+| `colab_open_settings` | 打开可视化设置与剩余额度面板（支持侧边栏/全局页），一键浏览器登录并直接查看剩余 CCU 额度 |
+| `colab_login` | 显式触发零配置 Google OAuth 2.0 浏览器登录并等待授权完成 |
+| `colab_logout` | 退出登录并清除本地持久化凭证 |
+| `colab_balance` | 查询 CCU 余额、消耗速率、订阅等级与活跃实例（未登录自动弹浏览器授权），渲染交互式仪表盘 |
+| `colab_list_specs` | 列出当前账号有资格申请的 CPU / GPU / TPU 规格与订阅等级 |
+| `colab_auto_run` | 一键自动调度：自动登录 -> 查余额 -> 复用或开卡（默认 L4 回退 T4）-> WebSocket 执行 -> 自动销毁新卡 |
+| `colab_create_runtime` | 手动按卡型创建运行时（`T4` / `L4` / `A100` / `H100` / `G4` / `TPU_V5E1` / `TPU_V6E1` / `CPU`） |
+| `colab_exec` | 在指定运行时中通过原生 Jupyter WebSocket 执行 Python 代码（传 `session` 可复用远端状态） |
 | `colab_transfer_file` | 在本地路径与 Colab 运行时路径间直传文件（>30MB 自动分片） |
 | `colab_stop_runtime` | 销毁单个活跃运行时或 `stop_all: true` 一键清空，并刷新余额仪表盘 |
-| `colab_set_credentials` | 将 `access_token` 和 `quota_project` 持久化保存到 `${PLUGIN_DATA}/auth.json` |
 
 ## 推荐工作流
 
-### 1. 首次使用或认证报错时
-- 若调用接口提示缺少凭证或返回 `401`/`403`，**优先调用 `colab_open_settings`（`tab: "login"`）打开可视化登录与设置面板**，引导用户通过「浏览器 Google OAuth 一键登录」、「本机 gcloud 一键导入」或「手动粘贴 Token」完成授权；或直接接收用户提供的凭证并调用 `colab_set_credentials` 持久化保存。
+### 1. 零配置首次登录
+- 无需让用户手动填写任何 Token、Client ID 或 GCP 项目 ID。
+- 直接调用 `colab_balance`、`colab_login` 或 `colab_auto_run` 时，若尚未登录，插件会自动在本地起 loopback 回调并弹出默认浏览器打开 Google 授权页；用户点击同意后即自动完成凭证保存与后续无感续期。
+- 如需先向用户展示面板，可调用 `colab_open_settings`（`tab: "login"`）。
 
 ### 2. 查询余额与算力状态
 - 任何付费开卡操作前，先调用 `colab_balance` 查看剩余 CCU、消耗速率和当前活跃运行时。
@@ -38,10 +41,9 @@ description: 使用 Google Colab 原生算力控制插件查询 CCU 余额、自
   - 默认 `min_balance: 2.0`（低于阈值时中止开卡防止超支）
 
 ### 4. 分步交互式开发与大文件传输
-当任务需要上传本地数据/代码、分多步调试、再下载产物时：
 1. 调用 `colab_balance` 检查余额与已有实例。
-2. 若无可用实例，调用 `colab_create_runtime` 启动目标卡型，记录返回的 `runtime` 标识。
+2. 若无可用实例，调用 `colab_create_runtime` 启动目标卡型，记录返回的 `runtime`（endpoint）标识。
 3. 调用 `colab_transfer_file`（`direction: "upload"`）上传数据集、权重或代码包。
-4. 调用 `colab_exec` 分步执行代码；若任务耗时较长，务必传入 `session` 参数，以便在遇到 `DEADLINE_EXCEEDED` 时自动用同一 `execution_id` 重连取回结果。
+4. 调用 `colab_exec` 分步执行代码；将首次返回的 `session`（kernelId）传给后续调用即可共享变量与内存状态。
 5. 调用 `colab_transfer_file`（`direction: "download"`）拉取训练产物。
 6. **任务完成后必须调用 `colab_stop_runtime`** 释放实例，防止持续扣费。
