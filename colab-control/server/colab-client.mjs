@@ -82,14 +82,15 @@ export function uuidToWebSafeBase64(uuidVal = crypto.randomUUID()) {
 }
 
 export function buildWindowsStartCommand(url) {
-  const escaped = String(url).replace(/&/g, '^&');
-  return `start "" "${escaped}"`;
+  const safeUrl = String(url).replace(/["\r\n]/g, '');
+  return `start "" "${safeUrl}"`;
 }
 
 export function openBrowserUrl(url) {
   try {
     if (process.platform === 'win32') {
       const child = spawn('cmd.exe', ['/d', '/s', '/c', buildWindowsStartCommand(url)], {
+        windowsVerbatimArguments: true,
         detached: true,
         stdio: 'ignore',
         windowsHide: true,
@@ -538,6 +539,7 @@ export async function startBrowserOAuthLogin({
       });
       const authUrl = `${PUBLIC_OAUTH_CONFIG.auth_uri}?${params.toString()}`;
       const browserOpened = autoOpen ? openBrowserUrl(authUrl) : false;
+      process.stderr.write(`[colab-control] OAuth URL: ${authUrl}\n`);
 
       oauthStateSnapshot = {
         status: 'pending',
