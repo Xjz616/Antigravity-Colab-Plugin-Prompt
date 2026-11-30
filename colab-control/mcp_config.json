@@ -1,0 +1,29 @@
+{
+  "mcpServers": {
+    "colab": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/server/index.mjs"
+      ],
+      "env": {
+        "COLAB_ACCESS_TOKEN": "${COLAB_ACCESS_TOKEN}",
+        "COLAB_QUOTA_PROJECT": "${COLAB_QUOTA_PROJECT}",
+        "PLUGIN_DATA_DIR": "${PLUGIN_DATA}"
+      },
+      "variables": [
+        {
+          "name": "COLAB_ACCESS_TOKEN",
+          "description": "携带 https://www.googleapis.com/auth/colaboratory 权限的 OAuth Bearer Token（可选，也可通过 colab_set_credentials 保存）",
+          "secret": true,
+          "required": false
+        },
+        {
+          "name": "COLAB_QUOTA_PROJECT",
+          "description": "已启用 colaboratory.googleapis.com 的 GCP 项目 ID（用于 x-goog-user-project 请求头）",
+          "secret": false,
+          "required": false
+        }
+      ]
+    }
+  }
+}
