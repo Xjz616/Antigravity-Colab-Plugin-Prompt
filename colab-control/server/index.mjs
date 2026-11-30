@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import readline from 'node:readline';
 import {
+  clearCredentials,
   ColabApiError,
   createRuntime,
   createSession,
@@ -9,10 +10,14 @@ import {
   downloadFile,
   executeCode,
   getCcuInfo,
+  getCredentialStatus,
+  getOAuthSessionStatus,
   getSubscription,
+  importGcloudCredentials,
   listRuntimes,
   listRuntimeSpecs,
   saveCredentials,
+  startBrowserOAuthLogin,
   uploadFile,
 } from './colab-client.mjs';
 import {
@@ -24,12 +29,40 @@ import {
 
 const SERVER_INFO = {
   name: 'colab-control',
-  version: '1.0.0',
+  version: '1.1.0',
 };
 
 const SUPPORTED_ACCELERATORS = ['T4', 'L4', 'A100', 'TPU_V5E1', 'CPU'];
 
 const TOOLS = [
+  {
+    name: 'colab_open_settings',
+    title: 'Colab 设置与剩余额度',
+    description:
+      '打开 Colab Control 可视化设置与剩余额度面板，支持浏览器 Google OAuth 一键登录（含自动续期）、本机 gcloud 一键导入、手动配置 Token 以及实时查看剩余 CCU 额度与活跃实例。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tab: {
+          type: 'string',
+          enum: ['overview', 'login'],
+          description: '可选初始打开的标签页：overview（剩余额度与算力）或 login（账号登录与设置）',
+        },
+      },
+      additionalProperties: false,
+    },
+    _meta: {
+      ui: {
+        resourceUri: DASHBOARD_URI,
+      },
+      'com.google.antigravity/ui': {
+        entrypoints: [
+          { type: 'aux_pane', title: 'Colab 设置与额度' },
+          { type: 'global', title: 'Colab Control' },
+        ],
+      },
+    },
+  },
   {
     name: 'colab_balance',
     description:
@@ -215,6 +248,50 @@ const TOOLS = [
       additionalProperties: false,
     },
   },
+  {
+    name: 'colab_ui_get_state',
+    description: 'UI 面板内部工具：获取当前登录凭证脱敏状态与最新剩余额度快照。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'colab_ui_oauth_start',
+    description: 'UI 面板内部工具：启动本地 loopback 回调并生成 Google OAuth 2.0 授权链接。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        client_id: { type: 'string' },
+        client_secret: { type: 'string' },
+        quota_project: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'colab_ui_oauth_status',
+    description: 'UI 面板内部工具：查询当前 OAuth 授权进度并在成功后返回最新额度快照。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'colab_ui_gcloud_login',
+    description: 'UI 面板内部工具：从本机 gcloud CLI 一键导入 Access Token 与默认项目。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        quota_project: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
+    name: 'colab_ui_clear_credentials',
+    description: 'UI 面板内部工具：退出登录并清除本地持久化凭证。',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    _meta: { ui: { visibility: ['app'] } },
+  },
 ];
 
 function renderUnicodeBar(balance, maxScale = 100, width = 20) {
@@ -282,6 +359,24 @@ function buildEstimatedHours(balance) {
 }
 
 async function fetchDashboardSnapshot() {
+  const auth = await getCredentialStatus();
+  if (!auth.authenticated) {
+    return {
+      snapshot: {
+        auth,
+        subscriptionTier: '未登录',
+        currentBalance: 0,
+        consumptionRateHourly: 0,
+        assignmentsCount: 0,
+        estimatedHours: buildEstimatedHours(0),
+        runtimes: [],
+        updatedAt: new Date().toISOString(),
+        warning: '尚未登录 Google Colab 账号，请在「账号登录与设置」中完成授权。',
+      },
+      warnings: ['未登录'],
+    };
+  }
+
   const [ccuRes, runtimesRes, subRes] = await Promise.allSettled([
     getCcuInfo(),
     listRuntimes(),
@@ -313,6 +408,7 @@ async function fetchDashboardSnapshot() {
 
   const estimatedHours = buildEstimatedHours(ccu.currentBalance);
   const snapshot = {
+    auth,
     subscriptionTier,
     currentBalance: ccu.currentBalance,
     consumptionRateHourly: ccu.consumptionRateHourly,
@@ -699,8 +795,107 @@ async function handleColabSetCredentials(args = {}) {
   };
 }
 
+async function handleColabOpenSettings(args = {}) {
+  const { snapshot } = await fetchDashboardSnapshot();
+  const initialTab =
+    args.tab === 'login' || args.tab === 'overview'
+      ? args.tab
+      : snapshot.auth?.authenticated
+        ? 'overview'
+        : 'login';
+
+  return {
+    content: [
+      {
+        type: 'text',
+        text: snapshot.auth?.authenticated
+          ? formatBalanceText(snapshot, '已打开 Colab Control 设置与剩余额度面板。')
+          : '已打开 Colab Control 可视化登录与设置面板（当前未登录，请在界面中完成 Google OAuth 登录、gcloud 导入或手动保存 Token）。',
+      },
+    ],
+    structuredContent: {
+      ...snapshot,
+      initialTab,
+      oauth: getOAuthSessionStatus(),
+    },
+  };
+}
+
+async function handleUiGetState() {
+  const { snapshot } = await fetchDashboardSnapshot();
+  return {
+    content: [{ type: 'text', text: formatBalanceText(snapshot) }],
+    structuredContent: {
+      ...snapshot,
+      oauth: getOAuthSessionStatus(),
+    },
+  };
+}
+
+async function handleUiOAuthStart(args = {}) {
+  const started = await startBrowserOAuthLogin({
+    client_id: args.client_id,
+    client_secret: args.client_secret,
+    quota_project: args.quota_project,
+  });
+  return {
+    content: [{ type: 'text', text: `已生成 Google OAuth 授权链接，请在浏览器中完成登录。` }],
+    structuredContent: started,
+  };
+}
+
+async function handleUiOAuthStatus() {
+  const oauth = getOAuthSessionStatus();
+  if (oauth.status === 'success') {
+    const { snapshot } = await fetchDashboardSnapshot();
+    return {
+      content: [{ type: 'text', text: 'Google OAuth 登录成功，已刷新最新剩余额度。' }],
+      structuredContent: {
+        ...snapshot,
+        oauth,
+      },
+    };
+  }
+  return {
+    content: [{ type: 'text', text: `OAuth 状态: ${oauth.status}` }],
+    structuredContent: { oauth },
+  };
+}
+
+async function handleUiGcloudLogin(args = {}) {
+  const imported = await importGcloudCredentials({ quota_project: args.quota_project });
+  const { snapshot } = await fetchDashboardSnapshot();
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `已从本机 gcloud 导入凭证（Project: ${imported.quotaProject || '未设置'}），并刷新最新剩余额度。`,
+      },
+    ],
+    structuredContent: {
+      ...snapshot,
+      imported,
+    },
+  };
+}
+
+async function handleUiClearCredentials() {
+  const cleared = await clearCredentials();
+  const { snapshot } = await fetchDashboardSnapshot();
+  return {
+    content: [{ type: 'text', text: '已退出登录并清除本地持久化凭证。' }],
+    structuredContent: {
+      ...snapshot,
+      cleared,
+      initialTab: 'login',
+    },
+  };
+}
+
 async function dispatchToolCall(name, args) {
   switch (name) {
+    case 'colab_open_settings':
+      return handleColabOpenSettings(args);
     case 'colab_balance':
       return handleColabBalance();
     case 'colab_list_specs':
@@ -717,6 +912,16 @@ async function dispatchToolCall(name, args) {
       return handleColabStopRuntime(args);
     case 'colab_set_credentials':
       return handleColabSetCredentials(args);
+    case 'colab_ui_get_state':
+      return handleUiGetState();
+    case 'colab_ui_oauth_start':
+      return handleUiOAuthStart(args);
+    case 'colab_ui_oauth_status':
+      return handleUiOAuthStatus();
+    case 'colab_ui_gcloud_login':
+      return handleUiGcloudLogin(args);
+    case 'colab_ui_clear_credentials':
+      return handleUiClearCredentials();
     default:
       throw new ColabApiError(`未知工具: ${name}`, { code: 'METHOD_NOT_FOUND' });
   }

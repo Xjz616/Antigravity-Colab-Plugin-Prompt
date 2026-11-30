@@ -8,7 +8,7 @@
 - **零外部依赖**：纯 Node.js（>= 18 ESM）实现，无需 `npm install`、`uv` 或 Python。
 - **智能算力调度**：支持余额门槛保护、优先复用同规格实例、`L4 -> T4` 自动回退、长任务 `DEADLINE_EXCEEDED` 自动重连，以及 `finally` 自动销毁防扣费。
 - **大文件直传**：基于运行时代理接口直传，超过 30MB 自动分片上传。
-- **原生余额可视化仪表盘**：内置符合 MCP Apps `2026-01-26` 规范的交互式仪表盘（`ui://colab-control/dashboard`），支持深浅色主题自适应、各卡型可用时长预估条形图与一键启停；同时为 CLI 提供 Unicode 进度条降级输出。
+- **原生设置页可视化登录与余额看板**：通过 MCP Apps `2026-01-26` + Antigravity 侧边栏/全局入口（`aux_pane` & `global`），可在左侧边栏直接打开 **Colab Control** 设置页：支持 **Google OAuth 浏览器一键登录（PKCE + 自动续期）**、**本机 `gcloud` 一键导入**、**手动 Token 表单**，并在设置页顶部与看板中实时查看剩余 CCU 额度、消耗速率、各卡型预估可用时长与一键启停；同时为 CLI 提供 Unicode 进度条降级输出。
 
 ## 安装
 
@@ -41,6 +41,7 @@ $env:NODE_USE_ENV_PROXY = "1"
 
 ## 提供的工具
 
+- `colab_open_settings`：打开可视化设置与剩余额度面板（支持左侧边栏 `global` 与右侧边栏 `aux_pane` 入口）
 - `colab_balance`：查询 CCU 余额、消耗速率、订阅等级与活跃实例（渲染仪表盘）
 - `colab_list_specs`：列出当前账号可申请的 CPU/GPU/TPU 规格
 - `colab_auto_run`：一键查余额、复用/开卡、执行代码、自动销毁

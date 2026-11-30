@@ -5,12 +5,13 @@ description: 使用 Google Colab 原生算力控制插件查询 CCU 余额、自
 
 # Colab Compute 技能操作指南
 
-本技能用于指导 Agent 安全、高效、低成本地使用 `colab-control` 插件提供的 8 个 MCP 工具。
+本技能用于指导 Agent 安全、高效、低成本地使用 `colab-control` 插件提供的 9 个核心 MCP 工具。
 
 ## 工具速查
 
 | 工具名 | 用途 |
 | :--- | :--- |
+| `colab_open_settings` | 打开可视化设置与剩余额度面板（支持侧边栏/全局页），进行浏览器 OAuth 登录、gcloud 导入或手动保存 Token，并直接查看剩余 CCU 额度 |
 | `colab_balance` | 并发查询 CCU 余额、消耗速率、订阅等级与活跃实例，渲染交互式仪表盘 |
 | `colab_list_specs` | 列出当前账号有资格申请的 CPU / GPU / TPU 规格 |
 | `colab_auto_run` | 一键自动调度：查余额 -> 复用或开卡（默认 L4 回退 T4）-> 执行 -> 自动销毁新卡 |
@@ -23,7 +24,7 @@ description: 使用 Google Colab 原生算力控制插件查询 CCU 余额、自
 ## 推荐工作流
 
 ### 1. 首次使用或认证报错时
-- 若调用接口提示缺少凭证或返回 `401`/`403`，引导用户提供 `access_token`（含 `https://www.googleapis.com/auth/colaboratory` 权限）与 `quota_project`（已启用 `colaboratory.googleapis.com` 的 GCP 项目 ID），随后调用 `colab_set_credentials` 持久化保存。
+- 若调用接口提示缺少凭证或返回 `401`/`403`，**优先调用 `colab_open_settings`（`tab: "login"`）打开可视化登录与设置面板**，引导用户通过「浏览器 Google OAuth 一键登录」、「本机 gcloud 一键导入」或「手动粘贴 Token」完成授权；或直接接收用户提供的凭证并调用 `colab_set_credentials` 持久化保存。
 
 ### 2. 查询余额与算力状态
 - 任何付费开卡操作前，先调用 `colab_balance` 查看剩余 CCU、消耗速率和当前活跃运行时。
