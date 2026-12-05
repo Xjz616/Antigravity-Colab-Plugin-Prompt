@@ -5,28 +5,27 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 
-export const COLAB_DOMAIN = 'https://colab.research.google.com';
-export const COLAB_GAPI_DOMAIN = 'https://colab.pa.googleapis.com';
-export const TUN_ENDPOINT = '/tun/m';
-export const COLAB_CCU_URL = `${COLAB_DOMAIN}${TUN_ENDPOINT}/ccu-info`;
+// Official Google Colab REST API & OAuth 2.0 endpoints
+export const COLAB_API_BASE = 'https://colaboratory.googleapis.com';
+export const OAUTH_AUTH_URI = 'https://accounts.google.com/o/oauth2/v2/auth';
+export const OAUTH_TOKEN_URI = 'https://oauth2.googleapis.com/token';
 export const USERINFO_ENDPOINT = 'https://www.googleapis.com/oauth2/v2/userinfo';
 
-// 与 googlecolab/google-colab-cli 同款的公开桌面端 OAuth 2.0 客户端配置
-export const PUBLIC_OAUTH_CONFIG = {
-  client_id: '764086051850-6qr4p6gpi6hn506pt8ejuq83di341hur.apps.googleusercontent.com',
-  client_secret: 'd-FL95Q19q7MQmFpd7hHD0Ty',
-  auth_uri: 'https://accounts.google.com/o/oauth2/auth',
-  token_uri: 'https://oauth2.googleapis.com/token',
-  scopes: [
-    'https://www.googleapis.com/auth/colaboratory',
-    'https://www.googleapis.com/auth/userinfo.email',
-    'openid',
-  ],
-};
+export const COLAB_SCOPE = 'https://www.googleapis.com/auth/colaboratory';
+export const COLAB_READONLY_SCOPE = 'https://www.googleapis.com/auth/colaboratory.readonly';
+export const DEFAULT_OAUTH_SCOPES = [
+  COLAB_SCOPE,
+  'https://www.googleapis.com/auth/userinfo.email',
+  'openid',
+];
 
 export const CHUNK_THRESHOLD_BYTES = 30 * 1024 * 1024; // 30MB
 export const CHUNK_SIZE_BYTES = 16 * 1024 * 1024; // 16MB
 export const DEFAULT_OAUTH_TIMEOUT_MS = 180_000;
+export const CLIENT_USER_AGENT = 'colab-control/3.0.0';
+
+const MAX_RETRIES = 3;
+const OPERATION_POLL_TIMEOUT_MS = 180_000;
 
 export class ColabApiError extends Error {
   constructor(message, { code = null, status = null, details = null } = {}) {
@@ -51,6 +50,10 @@ function sanitizeString(value) {
   return isUnresolvedPlaceholder(trimmed) ? '' : trimmed;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export function getPluginDataDir() {
   const envDir = process.env.PLUGIN_DATA_DIR || process.env.PLUGIN_DATA;
   if (envDir && !isUnresolvedPlaceholder(envDir)) {
@@ -63,22 +66,20 @@ export function getAuthFilePath() {
   return path.join(getPluginDataDir(), 'auth.json');
 }
 
+export function getOAuthConfigPath() {
+  return path.join(getPluginDataDir(), 'oauth-config.json');
+}
+
+export function getColabCliTokenPath() {
+  const override = sanitizeString(process.env.COLAB_CLI_TOKEN_PATH);
+  if (override) return override;
+  return path.join(os.homedir(), '.config', 'colab-cli', 'token.json');
+}
+
 export function maskToken(token) {
   if (!token) return '(未配置)';
   if (token.length <= 12) return `${token.slice(0, 3)}***`;
   return `${token.slice(0, 6)}...${token.slice(-4)} (len=${token.length})`;
-}
-
-export function stripXssiPrefix(text) {
-  if (typeof text !== 'string') return '';
-  return text.replace(/^\)\]\}'\s*\r?\n?/, '');
-}
-
-export function uuidToWebSafeBase64(uuidVal = crypto.randomUUID()) {
-  const uuidStr = String(uuidVal);
-  const transformed = uuidStr.replace(/-/g, '_');
-  const padding = '.'.repeat(Math.max(0, 44 - uuidStr.length));
-  return transformed + padding;
 }
 
 export function buildWindowsStartCommand(url) {
@@ -117,42 +118,178 @@ export function openBrowserUrl(url) {
   }
 }
 
+async function readJsonFileSafe(filePath) {
+  try {
+    const raw = await fs.readFile(filePath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function loadOAuthConfig() {
+  const configPath = getOAuthConfigPath();
+  const fileData = (await readJsonFileSafe(configPath)) || {};
+
+  const clientId =
+    sanitizeString(process.env.COLAB_OAUTH_CLIENT_ID) ||
+    sanitizeString(fileData.client_id || fileData.clientId);
+  const clientSecret =
+    sanitizeString(process.env.COLAB_OAUTH_CLIENT_SECRET) ||
+    sanitizeString(fileData.client_secret || fileData.clientSecret);
+  const quotaProject =
+    sanitizeString(process.env.COLAB_QUOTA_PROJECT) ||
+    sanitizeString(process.env.GOOGLE_CLOUD_QUOTA_PROJECT) ||
+    sanitizeString(fileData.quota_project || fileData.quotaProject);
+
+  return {
+    clientId,
+    clientSecret,
+    quotaProject,
+    configured: Boolean(clientId && clientSecret),
+    configPath,
+    source: sanitizeString(process.env.COLAB_OAUTH_CLIENT_ID)
+      ? 'env'
+      : fileData.client_id || fileData.clientId
+        ? 'file'
+        : 'none',
+  };
+}
+
+export async function saveOAuthConfig({ client_id, client_secret, quota_project } = {}) {
+  const configPath = getOAuthConfigPath();
+  await fs.mkdir(path.dirname(configPath), { recursive: true });
+
+  const existing = (await readJsonFileSafe(configPath)) || {};
+  const next = { ...existing };
+
+  if (typeof client_id === 'string' && client_id.trim()) {
+    next.client_id = client_id.trim();
+  }
+  if (typeof client_secret === 'string' && client_secret.trim()) {
+    next.client_secret = client_secret.trim();
+  }
+  if (typeof quota_project === 'string') {
+    if (quota_project.trim()) {
+      next.quota_project = quota_project.trim();
+    } else {
+      delete next.quota_project;
+    }
+  }
+  next.updated_at = new Date().toISOString();
+
+  await fs.writeFile(configPath, `${JSON.stringify(next, null, 2)}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+
+  return loadOAuthConfig();
+}
+
+async function loadColabCliCredentials() {
+  const cliPath = getColabCliTokenPath();
+  const parsed = await readJsonFileSafe(cliPath);
+  if (!parsed) return null;
+
+  const scopes = Array.isArray(parsed.scopes)
+    ? parsed.scopes
+    : typeof parsed.scope === 'string'
+      ? parsed.scope.split(/\s+/).filter(Boolean)
+      : [];
+
+  const hasColabScope =
+    scopes.length === 0 ||
+    scopes.includes(COLAB_SCOPE) ||
+    scopes.includes(COLAB_READONLY_SCOPE);
+  if (!hasColabScope) return null;
+
+  const accessToken = sanitizeString(parsed.token || parsed.access_token);
+  const refreshToken = sanitizeString(parsed.refresh_token);
+  const clientId = sanitizeString(parsed.client_id);
+  const clientSecret = sanitizeString(parsed.client_secret);
+  const quotaProject = sanitizeString(parsed.quota_project_id || parsed.quota_project);
+  const expiresAt = typeof parsed.expiry === 'string' ? parsed.expiry : '';
+
+  if (!accessToken && !refreshToken) return null;
+
+  return {
+    source: 'colab-cli',
+    accessToken,
+    refreshToken,
+    clientId,
+    clientSecret,
+    tokenUri: sanitizeString(parsed.token_uri) || OAUTH_TOKEN_URI,
+    quotaProject,
+    expiresAt,
+    scope: scopes.join(' '),
+    email: sanitizeString(parsed.email),
+    updatedAt: '',
+    authPath: cliPath,
+    fileExists: true,
+  };
+}
+
+// In-memory cache for refreshed colab-cli access tokens (never overwrites ~/.config/colab-cli/token.json)
+let inMemoryCliToken = {
+  accessToken: '',
+  expiresAt: '',
+  email: '',
+};
+
 export async function loadCredentials() {
   const authPath = getAuthFilePath();
-  let fileData = {};
-  let fileExists = false;
+  const fileData = await readJsonFileSafe(authPath);
 
-  try {
-    const raw = await fs.readFile(authPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      fileData = parsed;
-      fileExists = true;
+  if (fileData && (sanitizeString(fileData.access_token || fileData.accessToken) || sanitizeString(fileData.refresh_token || fileData.refreshToken))) {
+    return {
+      source: 'plugin-oauth',
+      accessToken: sanitizeString(fileData.access_token || fileData.accessToken),
+      refreshToken: sanitizeString(fileData.refresh_token || fileData.refreshToken),
+      expiresAt: typeof fileData.expires_at === 'string' ? fileData.expires_at : '',
+      scope: typeof fileData.scope === 'string' ? fileData.scope : '',
+      email: sanitizeString(fileData.email || fileData.account_email),
+      updatedAt: typeof fileData.updated_at === 'string' ? fileData.updated_at : '',
+      authPath,
+      fileExists: true,
+    };
+  }
+
+  const cliCreds = await loadColabCliCredentials();
+  if (cliCreds) {
+    if (inMemoryCliToken.accessToken) {
+      return {
+        ...cliCreds,
+        accessToken: inMemoryCliToken.accessToken,
+        expiresAt: inMemoryCliToken.expiresAt || cliCreds.expiresAt,
+        email: inMemoryCliToken.email || cliCreds.email,
+      };
     }
-  } catch (err) {
-    if (!err || err.code !== 'ENOENT') {
-      fileData = {};
-    }
+    return cliCreds;
   }
 
   return {
-    accessToken: sanitizeString(fileData.access_token || fileData.accessToken),
-    refreshToken: sanitizeString(fileData.refresh_token || fileData.refreshToken),
-    expiresAt: typeof fileData.expires_at === 'string' ? fileData.expires_at : '',
-    scope: typeof fileData.scope === 'string' ? fileData.scope : '',
-    email: sanitizeString(fileData.email || fileData.account_email),
-    updatedAt: typeof fileData.updated_at === 'string' ? fileData.updated_at : '',
+    source: 'none',
+    accessToken: '',
+    refreshToken: '',
+    expiresAt: '',
+    scope: '',
+    email: '',
+    updatedAt: '',
     authPath,
-    fileExists,
+    fileExists: false,
   };
 }
 
 export async function getCredentialStatus() {
-  const creds = await loadCredentials();
+  const [creds, oauthConfig] = await Promise.all([loadCredentials(), loadOAuthConfig()]);
   const expiresMs = creds.expiresAt ? Date.parse(creds.expiresAt) : NaN;
   const isExpired = Number.isFinite(expiresMs) ? expiresMs <= Date.now() : false;
+  const effectiveQuotaProject = oauthConfig.quotaProject || creds.quotaProject || '';
+
   return {
     authenticated: Boolean(creds.accessToken || creds.refreshToken),
+    authSource: creds.source,
     hasAccessToken: Boolean(creds.accessToken),
     maskedToken: maskToken(creds.accessToken),
     hasRefreshToken: Boolean(creds.refreshToken),
@@ -162,6 +299,10 @@ export async function getCredentialStatus() {
     scope: creds.scope || null,
     updatedAt: creds.updatedAt || null,
     authPath: creds.authPath,
+    oauthConfigured: oauthConfig.configured,
+    oauthClientIdMasked: maskToken(oauthConfig.clientId),
+    oauthConfigPath: oauthConfig.configPath,
+    quotaProject: effectiveQuotaProject || null,
   };
 }
 
@@ -175,18 +316,9 @@ export async function saveCredentials({
   const authPath = getAuthFilePath();
   await fs.mkdir(path.dirname(authPath), { recursive: true });
 
-  let existing = {};
-  try {
-    const raw = await fs.readFile(authPath, 'utf8');
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      existing = parsed;
-    }
-  } catch {
-    existing = {};
-  }
-
+  const existing = (await readJsonFileSafe(authPath)) || {};
   const next = { ...existing };
+
   if (typeof access_token === 'string' && access_token.trim()) {
     next.access_token = access_token.trim();
   }
@@ -222,12 +354,26 @@ export async function saveCredentials({
 
 export async function clearCredentials() {
   const authPath = getAuthFilePath();
+  inMemoryCliToken = { accessToken: '', expiresAt: '', email: '' };
   try {
     await fs.unlink(authPath);
   } catch (err) {
     if (!err || err.code !== 'ENOENT') throw err;
   }
   return { cleared: true, authPath };
+}
+
+async function fetchGoogleUserEmail(accessToken) {
+  try {
+    const res = await fetch(USERINFO_ENDPOINT, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    if (!res.ok) return '';
+    const info = await res.json();
+    return typeof info?.email === 'string' ? info.email.trim() : '';
+  } catch {
+    return '';
+  }
 }
 
 let activeRefreshPromise = null;
@@ -243,17 +389,37 @@ export async function refreshAccessToken() {
       return null;
     }
 
-    const form = new URLSearchParams({
-      client_id: PUBLIC_OAUTH_CONFIG.client_id,
-      client_secret: PUBLIC_OAUTH_CONFIG.client_secret,
+    let clientId = '';
+    let clientSecret = '';
+    let tokenUri = OAUTH_TOKEN_URI;
+
+    if (creds.source === 'colab-cli') {
+      clientId = creds.clientId || '';
+      clientSecret = creds.clientSecret || '';
+      tokenUri = creds.tokenUri || OAUTH_TOKEN_URI;
+    } else {
+      const oauthConfig = await loadOAuthConfig();
+      clientId = oauthConfig.clientId;
+      clientSecret = oauthConfig.clientSecret;
+    }
+
+    if (!clientId) {
+      return null;
+    }
+
+    const params = {
+      client_id: clientId,
       refresh_token: creds.refreshToken,
       grant_type: 'refresh_token',
-    });
+    };
+    if (clientSecret) {
+      params.client_secret = clientSecret;
+    }
 
-    const res = await fetch(PUBLIC_OAUTH_CONFIG.token_uri, {
+    const res = await fetch(tokenUri, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: form.toString(),
+      body: new URLSearchParams(params).toString(),
     });
 
     if (!res.ok) {
@@ -274,13 +440,21 @@ export async function refreshAccessToken() {
       email = await fetchGoogleUserEmail(data.access_token);
     }
 
-    await saveCredentials({
-      access_token: data.access_token,
-      refresh_token: data.refresh_token || creds.refreshToken,
-      expires_at: expiresAt || undefined,
-      scope: data.scope || creds.scope || undefined,
-      email: email || undefined,
-    });
+    if (creds.source === 'colab-cli') {
+      inMemoryCliToken = {
+        accessToken: data.access_token,
+        expiresAt,
+        email,
+      };
+    } else {
+      await saveCredentials({
+        access_token: data.access_token,
+        refresh_token: data.refresh_token || creds.refreshToken,
+        expires_at: expiresAt || undefined,
+        scope: data.scope || creds.scope || undefined,
+        email: email || undefined,
+      });
+    }
 
     return data.access_token;
   })().finally(() => {
@@ -288,19 +462,6 @@ export async function refreshAccessToken() {
   });
 
   return activeRefreshPromise;
-}
-
-async function fetchGoogleUserEmail(accessToken) {
-  try {
-    const res = await fetch(USERINFO_ENDPOINT, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-    });
-    if (!res.ok) return '';
-    const info = await res.json();
-    return typeof info?.email === 'string' ? info.email.trim() : '';
-  } catch {
-    return '';
-  }
 }
 
 let activeOAuthFlow = null;
@@ -335,6 +496,14 @@ export async function startBrowserOAuthLogin({
       authUrl: oauthStateSnapshot.authUrl,
       browserOpened: activeOAuthFlow.browserOpened,
     };
+  }
+
+  const oauthConfig = await loadOAuthConfig();
+  if (!oauthConfig.configured) {
+    throw new ColabApiError(
+      '尚未配置自有 Google Cloud OAuth 2.0 桌面端凭据。请先在设置面板或通过 colab_configure_oauth 填入您自己 GCP 项目的 client_id、client_secret 与 quota_project（或先在终端运行官方 google-colab-cli 完成登录）。',
+      { code: 'OAUTH_NOT_CONFIGURED' },
+    );
   }
 
   const state = base64Url(crypto.randomBytes(24));
@@ -372,14 +541,14 @@ export async function startBrowserOAuthLogin({
     const redirectUri = redirectUriOverride || activeRedirectUri;
     const form = new URLSearchParams({
       code,
-      client_id: PUBLIC_OAUTH_CONFIG.client_id,
-      client_secret: PUBLIC_OAUTH_CONFIG.client_secret,
+      client_id: oauthConfig.clientId,
+      client_secret: oauthConfig.clientSecret,
       redirect_uri: redirectUri,
       grant_type: 'authorization_code',
       code_verifier: codeVerifier,
     });
 
-    const tokenRes = await fetch(PUBLIC_OAUTH_CONFIG.token_uri, {
+    const tokenRes = await fetch(OAUTH_TOKEN_URI, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form.toString(),
@@ -409,7 +578,7 @@ export async function startBrowserOAuthLogin({
       access_token: tokenData.access_token,
       refresh_token: tokenData.refresh_token || undefined,
       expires_at: expiresAt || undefined,
-      scope: tokenData.scope || PUBLIC_OAUTH_CONFIG.scopes.join(' '),
+      scope: tokenData.scope || DEFAULT_OAUTH_SCOPES.join(' '),
       email: email || undefined,
     });
 
@@ -458,7 +627,7 @@ export async function startBrowserOAuthLogin({
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(
             '<html><body style="font-family:system-ui,sans-serif;padding:40px;text-align:center">' +
-              '<h2 style="color:#cf222e">授权未完成</h2><p>请关闭此标签页并返回 Antigravity。</p></body></html>',
+              '<h2 style="color:#cf222e">授权未完成</h2><p>请关闭此标签页并返回客户端。</p></body></html>',
           );
           cleanup();
           rejectCompletion(new ColabApiError(msg, { code: 'OAUTH_DENIED' }));
@@ -481,7 +650,7 @@ export async function startBrowserOAuthLogin({
           res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
           res.end(
             '<html><body style="font-family:system-ui,sans-serif;padding:40px;text-align:center">' +
-              '<h2 style="color:#cf222e">状态校验失败</h2><p>请返回 Antigravity 重新发起登录。</p></body></html>',
+              '<h2 style="color:#cf222e">状态校验失败</h2><p>请返回客户端重新发起登录。</p></body></html>',
           );
           cleanup();
           rejectCompletion(new ColabApiError(msg, { code: 'OAUTH_STATE_MISMATCH' }));
@@ -495,9 +664,9 @@ export async function startBrowserOAuthLogin({
         res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
         res.end(
           '<html><body style="font-family:system-ui,sans-serif;padding:48px;text-align:center;background:#0d1117;color:#e6edf3">' +
-            '<h2 style="color:#3fb950">Colab Control 登录成功</h2>' +
-            `<p>${result.email ? `账号 ${result.email} 已授权，` : ''}凭证已持久化保存至插件数据目录。</p>` +
-            '<p style="color:#8b949e">现在可以关闭此浏览器标签页并返回 Antigravity。</p>' +
+            '<h2 style="color:#3fb950">Colab Control 授权成功</h2>' +
+            `<p>${result.email ? `账号 ${result.email} 已完成官方 Colab API 授权，` : ''}凭证已安全保存至本地数据目录。</p>` +
+            '<p style="color:#8b949e">现在可以关闭此浏览器标签页并返回客户端。</p>' +
             '</body></html>',
         );
       } catch (err) {
@@ -514,7 +683,9 @@ export async function startBrowserOAuthLogin({
           // ignore
         }
         cleanup();
-        rejectCompletion(err instanceof Error ? err : new ColabApiError(msg, { code: 'OAUTH_INTERNAL_ERROR' }));
+        rejectCompletion(
+          err instanceof Error ? err : new ColabApiError(msg, { code: 'OAUTH_INTERNAL_ERROR' }),
+        );
       }
     });
 
@@ -532,19 +703,19 @@ export async function startBrowserOAuthLogin({
       const redirectUri = `http://127.0.0.1:${addr.port}`;
       activeRedirectUri = redirectUri;
       const params = new URLSearchParams({
-        client_id: PUBLIC_OAUTH_CONFIG.client_id,
+        client_id: oauthConfig.clientId,
         redirect_uri: redirectUri,
         response_type: 'code',
-        scope: PUBLIC_OAUTH_CONFIG.scopes.join(' '),
+        scope: DEFAULT_OAUTH_SCOPES.join(' '),
         state,
         code_challenge: codeChallenge,
         code_challenge_method: 'S256',
         access_type: 'offline',
         prompt: 'consent',
       });
-      const authUrl = `${PUBLIC_OAUTH_CONFIG.auth_uri}?${params.toString()}`;
+      const authUrl = `${OAUTH_AUTH_URI}?${params.toString()}`;
       const browserOpened = autoOpen ? openBrowserUrl(authUrl) : false;
-      process.stderr.write(`[colab-control] OAuth URL: ${authUrl}\n`);
+      process.stderr.write(`[colab-control] OAuth URL ready (loopback port ${addr.port})\n`);
 
       oauthStateSnapshot = {
         status: 'pending',
@@ -587,7 +758,6 @@ export async function startBrowserOAuthLogin({
   });
 
   if (!waitForCompletion) {
-    // 防止未等待时 unhandledRejection
     completionPromise.catch(() => {});
     return flowInfo;
   }
@@ -603,7 +773,7 @@ export async function completeBrowserOAuthManual(codeOrUrl) {
     });
   }
   if (!activeOAuthFlow || typeof activeOAuthFlow.exchangeCode !== 'function') {
-    throw new ColabApiError('当前没有进行中的 OAuth 授权会话，请先点击「1. 发起 Google 授权」', {
+    throw new ColabApiError('当前没有进行中的 OAuth 授权会话，请先发起 Google 授权', {
       code: 'NO_ACTIVE_OAUTH_FLOW',
     });
   }
@@ -611,13 +781,15 @@ export async function completeBrowserOAuthManual(codeOrUrl) {
   let code = raw;
   if (/^https?:\/\//i.test(raw) || raw.includes('code=')) {
     try {
-      const parsed = new URL(raw.startsWith('http') ? raw : `http://127.0.0.1/?${raw.replace(/^\?/, '')}`);
+      const parsed = new URL(
+        raw.startsWith('http') ? raw : `http://127.0.0.1/?${raw.replace(/^\?/, '')}`,
+      );
       const extracted = parsed.searchParams.get('code');
       if (extracted) {
         code = extracted;
       }
     } catch {
-      // 保留原始输入尝试作为 code
+      // keep raw input as code
     }
   }
 
@@ -647,7 +819,7 @@ export async function getValidAccessToken({ interactive = true, forceReauth = fa
   }
 
   if (!interactive) {
-    throw new ColabApiError('尚未登录 Google Colab 账号。', { code: 'NOT_AUTHENTICATED' });
+    throw new ColabApiError('尚未完成 Google Colab API 授权。', { code: 'NOT_AUTHENTICATED' });
   }
 
   const loginRes = await startBrowserOAuthLogin({
@@ -661,335 +833,403 @@ export async function ensureAuthenticated() {
   return getValidAccessToken({ interactive: true, forceReauth: false });
 }
 
-async function colabFetch(url, { method = 'GET', headers = {}, body, interactive = true } = {}) {
+async function resolveQuotaProject() {
+  const [oauthConfig, creds] = await Promise.all([loadOAuthConfig(), loadCredentials()]);
+  return oauthConfig.quotaProject || creds.quotaProject || '';
+}
+
+async function colabApiFetch(
+  apiPath,
+  { method = 'GET', headers = {}, body, interactive = true } = {},
+) {
   let token = await getValidAccessToken({ interactive });
+  const quotaProject = await resolveQuotaProject();
+  const url = apiPath.startsWith('http') ? apiPath : `${COLAB_API_BASE}${apiPath}`;
 
   const executeOnce = async (bearer) => {
-    const finalUrl = new URL(url);
-    if (finalUrl.hostname === new URL(COLAB_DOMAIN).hostname && !finalUrl.searchParams.has('authuser')) {
-      finalUrl.searchParams.set('authuser', '0');
-    }
-
     const reqHeaders = {
       Accept: 'application/json',
-      'X-Colab-Client-Agent': 'colab-cli',
+      'User-Agent': CLIENT_USER_AGENT,
       Authorization: `Bearer ${bearer}`,
       ...headers,
     };
-
-    return fetch(finalUrl.toString(), {
+    if (quotaProject && !reqHeaders['x-goog-user-project']) {
+      reqHeaders['x-goog-user-project'] = quotaProject;
+    }
+    if (body !== undefined && !reqHeaders['Content-Type']) {
+      reqHeaders['Content-Type'] = 'application/json';
+    }
+    return fetch(url, {
       method,
       headers: reqHeaders,
-      body,
+      body: body !== undefined && typeof body !== 'string' ? JSON.stringify(body) : body,
     });
   };
 
-  let res = await executeOnce(token);
+  let attempt = 0;
+  while (true) {
+    let res = await executeOnce(token);
 
-  if (res.status === 401) {
-    const refreshed = await refreshAccessToken();
-    if (refreshed) {
-      token = refreshed;
-      res = await executeOnce(token);
-    } else if (interactive) {
-      token = await getValidAccessToken({ interactive: true, forceReauth: true });
-      res = await executeOnce(token);
+    if (res.status === 401 && attempt === 0) {
+      const refreshed = await refreshAccessToken();
+      if (refreshed) {
+        token = refreshed;
+        res = await executeOnce(token);
+      } else if (interactive) {
+        const oauthConfig = await loadOAuthConfig();
+        if (oauthConfig.configured) {
+          token = await getValidAccessToken({ interactive: true, forceReauth: true });
+          res = await executeOnce(token);
+        }
+      }
     }
-  }
 
-  return res;
+    if ((res.status === 429 || res.status === 503) && attempt < MAX_RETRIES) {
+      attempt += 1;
+      const delayMs = 1000 * 2 ** (attempt - 1) + Math.floor(Math.random() * 400);
+      await sleep(delayMs);
+      continue;
+    }
+
+    return res;
+  }
 }
 
-export async function getCcuInfo({ interactive = true } = {}) {
-  const res = await colabFetch(COLAB_CCU_URL, { method: 'GET', interactive });
-  const rawText = await res.text();
-  if (!res.ok) {
-    throw new ColabApiError(
-      `查询 Colab CCU 余额失败 (HTTP ${res.status}): ${rawText.slice(0, 400)}`,
-      { code: `HTTP_${res.status}`, status: res.status, details: rawText.slice(0, 400) },
-    );
-  }
-
-  const cleaned = stripXssiPrefix(rawText);
-  let data;
+function parseGoogleApiError(rawText, status, fallbackMsg) {
   try {
-    data = JSON.parse(cleaned);
-  } catch (err) {
-    throw new ColabApiError(`解析 ccu-info JSON 失败: ${err.message}`, {
-      code: 'PARSE_ERROR',
-      details: cleaned.slice(0, 400),
+    const parsed = JSON.parse(rawText);
+    const errObj = parsed?.error || parsed;
+    const message = errObj?.message || fallbackMsg;
+    const apiStatus = errObj?.status || `HTTP_${status}`;
+    return new ColabApiError(`${fallbackMsg} (${apiStatus}): ${message}`, {
+      code: apiStatus,
+      status,
+      details: errObj,
+    });
+  } catch {
+    return new ColabApiError(`${fallbackMsg} (HTTP ${status}): ${rawText.slice(0, 400)}`, {
+      code: `HTTP_${status}`,
+      status,
+      details: rawText.slice(0, 400),
     });
   }
-
-  const currentBalance = Number(data.currentBalance ?? data.current_balance ?? 0);
-  const consumptionRateHourly = Number(
-    data.consumptionRateHourly ?? data.consumption_rate_hourly ?? 0,
-  );
-  const assignmentsCount = Number(data.assignmentsCount ?? data.assignments_count ?? 0);
-
-  return {
-    currentBalance: Number.isFinite(currentBalance) ? currentBalance : 0,
-    consumptionRateHourly: Number.isFinite(consumptionRateHourly) ? consumptionRateHourly : 0,
-    assignmentsCount: Number.isFinite(assignmentsCount) ? assignmentsCount : 0,
-    raw: data,
-  };
 }
 
-export async function getUserInfo({ interactive = true } = {}) {
-  const url = `${COLAB_GAPI_DOMAIN}/v1/user-info?get_ccu_consumption_info=true`;
-  const res = await colabFetch(url, { method: 'GET', interactive });
-  const rawText = await res.text();
-  if (!res.ok) {
-    throw new ColabApiError(
-      `查询 Colab 订阅与规格失败 (HTTP ${res.status}): ${rawText.slice(0, 400)}`,
-      { code: `HTTP_${res.status}`, status: res.status, details: rawText.slice(0, 400) },
-    );
-  }
-
-  const data = JSON.parse(stripXssiPrefix(rawText));
-  const rawTier = String(data.subscriptionTier || 'SUBSCRIPTION_TIER_NONE');
-  const tierLabel = rawTier
-    .replace('SUBSCRIPTION_TIER_', '')
-    .replace('PRO_PLUS', 'Pro+')
-    .replace('PRO', 'Pro')
-    .replace('NONE', 'Free')
-    .replace('UNSPECIFIED', 'Free');
-
-  return {
-    subscriptionTier: tierLabel,
-    rawSubscriptionTier: rawTier,
-    paidComputeUnitsBalance: Number(data.paidComputeUnitsBalance ?? 0),
-    consumptionRateHourly: Number(data.consumptionRateHourly ?? 0),
-    assignmentsCount: Number(data.assignmentsCount ?? 0),
-    eligibleAccelerators: Array.isArray(data.eligibleAccelerators) ? data.eligibleAccelerators : [],
-    ineligibleAccelerators: Array.isArray(data.ineligibleAccelerators) ? data.ineligibleAccelerators : [],
-    freeCcuQuotaInfo: data.freeCcuQuotaInfo || null,
-    raw: data,
-  };
+export function normalizeRuntimeName(runtime) {
+  const cleaned = String(runtime || '').trim().replace(/^\/+/, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('runtimes/')) return cleaned;
+  return `runtimes/${cleaned}`;
 }
 
-export async function listAssignments({ interactive = true } = {}) {
-  const url = `${COLAB_DOMAIN}${TUN_ENDPOINT}/assignments`;
-  const res = await colabFetch(url, { method: 'GET', interactive });
-  const rawText = await res.text();
-  if (!res.ok) {
-    throw new ColabApiError(
-      `查询活跃运行时失败 (HTTP ${res.status}): ${rawText.slice(0, 400)}`,
-      { code: `HTTP_${res.status}`, status: res.status, details: rawText.slice(0, 400) },
-    );
-  }
+export function extractRuntimeId(runtimeName) {
+  return String(runtimeName || '').replace(/^runtimes\//, '');
+}
 
-  const parsed = JSON.parse(stripXssiPrefix(rawText));
-  const list = Array.isArray(parsed?.assignments) ? parsed.assignments : [];
-  return list.map((item) => ({
-    endpoint: String(item.endpoint || ''),
-    accelerator: String(item.accelerator || 'NONE').toUpperCase(),
-    variant: item.variant,
-    machineShape: item.machineShape,
-    runtimeProxyInfo: item.runtimeProxyInfo
+function normalizeTierLabel(rawTier) {
+  const tier = String(rawTier || 'SUBSCRIPTION_TIER_UNSPECIFIED');
+  if (tier === 'SUBSCRIPTION_TIER_PRO_PLUS') return 'Pro+';
+  if (tier === 'SUBSCRIPTION_TIER_PRO') return 'Pro';
+  if (tier === 'SUBSCRIPTION_TIER_FREE') return 'Free';
+  return 'Unknown';
+}
+
+function formatAcceleratorLabel(specKey) {
+  if (!specKey || typeof specKey !== 'object') return 'CPU';
+  const variant = String(specKey.variant || '').toUpperCase();
+  const accelerator = String(specKey.accelerator || '').toUpperCase();
+  if (!accelerator || accelerator === 'NONE' || accelerator === 'ACCELERATOR_UNSPECIFIED') {
+    return variant === 'TPU' ? 'TPU' : 'CPU';
+  }
+  if (variant === 'TPU' && !accelerator.startsWith('TPU_')) {
+    return `TPU_${accelerator}`;
+  }
+  return accelerator;
+}
+
+function normalizeRuntimeObject(item) {
+  const name = String(item?.name || '');
+  const specKey = item?.runtimeSpec || item?.runtime_spec || {};
+  const conn = item?.connectionInfo || item?.connection_info || null;
+  return {
+    name,
+    runtimeId: extractRuntimeId(name),
+    endpoint: name,
+    accelerator: formatAcceleratorLabel(specKey),
+    variant: String(specKey.variant || 'VARIANT_DEFAULT'),
+    shape: String(specKey.shape || 'SHAPE_STANDARD'),
+    runtimeSpec: specKey,
+    version: item?.version || null,
+    state: String(item?.state || 'RUNNING'),
+    connectionInfo: conn
       ? {
-          url: String(item.runtimeProxyInfo.url || '').replace(/\/+$/, ''),
-          token: String(item.runtimeProxyInfo.token || ''),
-          tokenExpiresInSeconds: Number(item.runtimeProxyInfo.tokenExpiresInSeconds || 0),
+          url: String(conn.url || '').replace(/\/+$/, ''),
+          token: String(conn.token || ''),
+          expireTime: conn.expireTime || conn.expire_time || null,
         }
       : null,
-  }));
-}
-
-function mapAssignParams(accelerator = 'L4', highMem = false) {
-  const norm = String(accelerator || 'L4').toUpperCase();
-  const params = new URLSearchParams();
-  params.set('nbh', uuidToWebSafeBase64());
-  params.set('authuser', '0');
-
-  if (norm === 'CPU' || norm === 'NONE') {
-    params.set('variant', 'DEFAULT');
-  } else if (norm === 'TPU_V5E1' || norm === 'V5E1') {
-    params.set('variant', 'TPU');
-    params.set('accelerator', 'V5E1');
-  } else if (norm === 'TPU_V6E1' || norm === 'V6E1') {
-    params.set('variant', 'TPU');
-    params.set('accelerator', 'V6E1');
-  } else {
-    params.set('variant', 'GPU');
-    params.set('accelerator', norm);
-  }
-
-  const highMemOnly = new Set(['L4', 'V5E1', 'V6E1', 'TPU_V5E1', 'TPU_V6E1']);
-  if (highMem && !highMemOnly.has(norm)) {
-    params.set('shape', 'hm');
-  }
-  return params;
-}
-
-export async function assignRuntime({ accelerator = 'L4', highMem = false } = {}) {
-  const params = mapAssignParams(accelerator, highMem);
-  const assignUrl = `${COLAB_DOMAIN}${TUN_ENDPOINT}/assign?${params.toString()}`;
-
-  const getOnce = async () => {
-    const res = await colabFetch(assignUrl, { method: 'GET' });
-    const rawText = await res.text();
-    if (!res.ok) {
-      throw new ColabApiError(
-        `获取 Colab 分配令牌失败 (HTTP ${res.status}): ${rawText.slice(0, 400)}`,
-        { code: `HTTP_${res.status}`, status: res.status, details: rawText.slice(0, 400) },
-      );
-    }
-    return JSON.parse(stripXssiPrefix(rawText));
   };
+}
 
-  let step1 = await getOnce();
-  if (step1.endpoint && step1.runtimeProxyInfo) {
-    return {
-      endpoint: step1.endpoint,
-      accelerator: String(step1.accelerator || accelerator).toUpperCase(),
-      variant: step1.variant,
-      runtimeProxyInfo: {
-        url: String(step1.runtimeProxyInfo.url || '').replace(/\/+$/, ''),
-        token: String(step1.runtimeProxyInfo.token || ''),
-        tokenExpiresInSeconds: Number(step1.runtimeProxyInfo.tokenExpiresInSeconds || 0),
-      },
-      reusedByAssign: true,
-    };
+export async function getSubscription({ interactive = true } = {}) {
+  const res = await colabApiFetch('/v1beta/subscription', { method: 'GET', interactive });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, '查询 Colab 订阅信息失败');
   }
+  const data = JSON.parse(rawText);
+  const rawTier = String(data.tier || 'SUBSCRIPTION_TIER_UNSPECIFIED');
+  return {
+    name: data.name || 'subscription',
+    tier: rawTier,
+    subscriptionTier: normalizeTierLabel(rawTier),
+    raw: data,
+  };
+}
 
-  const retries = 2;
-  for (let attempt = 0; attempt <= retries; attempt += 1) {
-    const xsrfToken = step1.token;
-    if (!xsrfToken) {
-      throw new ColabApiError('Colab /tun/m/assign 未返回 XSRF token', {
-        code: 'MISSING_XSRF_TOKEN',
-        details: step1,
+export async function listRuntimeSpecs({ interactive = true } = {}) {
+  const res = await colabApiFetch('/v1beta/runtimespecs', { method: 'GET', interactive });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, '查询可用运行时规格失败');
+  }
+  const data = JSON.parse(rawText);
+  const specs = Array.isArray(data.runtimeSpecs) ? data.runtimeSpecs : [];
+  return specs.map((spec) => {
+    const key = spec?.key || {};
+    return {
+      key,
+      eligible: Boolean(spec?.eligible),
+      accelerator: formatAcceleratorLabel(key),
+      variant: String(key.variant || ''),
+      shape: String(key.shape || ''),
+    };
+  });
+}
+
+export async function listRuntimes({ interactive = true } = {}) {
+  const res = await colabApiFetch('/v1beta/runtimes', { method: 'GET', interactive });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, '查询活跃运行时列表失败');
+  }
+  const data = JSON.parse(rawText);
+  const list = Array.isArray(data.runtimes) ? data.runtimes : [];
+  return list.map(normalizeRuntimeObject);
+}
+
+export async function getRuntime(runtimeName, { interactive = true } = {}) {
+  const normalized = normalizeRuntimeName(runtimeName);
+  if (!normalized) {
+    throw new ColabApiError('runtime 名称不能为空', { code: 'INVALID_ARGUMENT' });
+  }
+  const res = await colabApiFetch(`/v1beta/${normalized}`, { method: 'GET', interactive });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, `查询运行时 ${normalized} 失败`);
+  }
+  return normalizeRuntimeObject(JSON.parse(rawText));
+}
+
+function matchSpecToRequest(spec, targetAccelerator, highMem) {
+  const want = String(targetAccelerator || 'L4').toUpperCase();
+  const accel = spec.accelerator.toUpperCase();
+  const rawAccel = String(spec.key?.accelerator || '').toUpperCase();
+  const variant = String(spec.key?.variant || '').toUpperCase();
+  const shape = String(spec.key?.shape || '').toUpperCase();
+
+  let accelMatched = false;
+  if (want === 'CPU') {
+    accelMatched = accel === 'CPU' || (!rawAccel && variant !== 'GPU' && variant !== 'TPU');
+  } else if (want === 'TPU_V5E1' || want === 'V5E1') {
+    accelMatched = accel === 'TPU_V5E1' || rawAccel === 'V5E1' || rawAccel.includes('V5E1');
+  } else if (want === 'TPU_V6E1' || want === 'V6E1') {
+    accelMatched = accel === 'TPU_V6E1' || rawAccel === 'V6E1' || rawAccel.includes('V6E1');
+  } else {
+    accelMatched = accel === want || rawAccel === want || accel.includes(want);
+  }
+  if (!accelMatched) return false;
+
+  if (highMem) {
+    return shape.includes('HIGHMEM') || shape.includes('HIGH_MEM');
+  }
+  return !shape || shape.includes('STANDARD') || shape.includes('DEFAULT');
+}
+
+async function waitForOperation(operation, { interactive = true } = {}) {
+  if (operation?.done) {
+    if (operation.error) {
+      throw new ColabApiError(operation.error.message || '创建运行时操作失败', {
+        code: String(operation.error.code || 'OPERATION_ERROR'),
+        details: operation.error,
       });
     }
-
-    const postRes = await colabFetch(assignUrl, {
-      method: 'POST',
-      headers: {
-        'X-Goog-Colab-Token': xsrfToken,
-      },
-    });
-    const postText = await postRes.text();
-
-    if (postRes.ok) {
-      const assigned = JSON.parse(stripXssiPrefix(postText));
-      return {
-        endpoint: String(assigned.endpoint || ''),
-        accelerator: String(assigned.accelerator || accelerator).toUpperCase(),
-        variant: assigned.variant,
-        runtimeProxyInfo: assigned.runtimeProxyInfo
-          ? {
-              url: String(assigned.runtimeProxyInfo.url || '').replace(/\/+$/, ''),
-              token: String(assigned.runtimeProxyInfo.token || ''),
-              tokenExpiresInSeconds: Number(assigned.runtimeProxyInfo.tokenExpiresInSeconds || 0),
-            }
-          : null,
-        reusedByAssign: false,
-      };
-    }
-
-    if (postRes.status === 412) {
-      throw new ColabApiError(
-        '已达到当前账号同时运行实例数上限 (HTTP 412)，请先释放已有运行时后再试。',
-        { code: 'TOO_MANY_ASSIGNMENTS', status: 412, details: postText.slice(0, 400) },
-      );
-    }
-
-    const retryable = [502, 503, 504].includes(postRes.status);
-    if (!retryable || attempt >= retries) {
-      throw new ColabApiError(
-        `分配 Colab 运行时失败 (HTTP ${postRes.status}): ${postText.slice(0, 400)}`,
-        { code: `HTTP_${postRes.status}`, status: postRes.status, details: postText.slice(0, 400) },
-      );
-    }
-
-    await new Promise((r) => setTimeout(r, 3000 * 2 ** attempt));
-    step1 = await getOnce();
-    if (step1.endpoint && step1.runtimeProxyInfo) {
-      return {
-        endpoint: step1.endpoint,
-        accelerator: String(step1.accelerator || accelerator).toUpperCase(),
-        variant: step1.variant,
-        runtimeProxyInfo: {
-          url: String(step1.runtimeProxyInfo.url || '').replace(/\/+$/, ''),
-          token: String(step1.runtimeProxyInfo.token || ''),
-          tokenExpiresInSeconds: Number(step1.runtimeProxyInfo.tokenExpiresInSeconds || 0),
-        },
-        reusedByAssign: true,
-      };
-    }
-  }
-}
-
-export async function unassignRuntime(endpoint) {
-  if (!endpoint) {
-    throw new ColabApiError('endpoint 不能为空', { code: 'INVALID_ARGUMENT' });
-  }
-  const url = `${COLAB_DOMAIN}${TUN_ENDPOINT}/unassign/${encodeURIComponent(endpoint)}`;
-  const getRes = await colabFetch(url, { method: 'GET' });
-  const getText = await getRes.text();
-  if (!getRes.ok) {
-    throw new ColabApiError(
-      `获取销毁令牌失败 (HTTP ${getRes.status}): ${getText.slice(0, 400)}`,
-      { code: `HTTP_${getRes.status}`, status: getRes.status },
-    );
-  }
-  const data = JSON.parse(stripXssiPrefix(getText));
-  if (!data?.token) {
-    throw new ColabApiError('Colab /tun/m/unassign 未返回 XSRF token', {
-      code: 'MISSING_XSRF_TOKEN',
-    });
+    return operation.response || null;
   }
 
-  const postRes = await colabFetch(url, {
-    method: 'POST',
-    headers: {
-      'X-Goog-Colab-Token': data.token,
-    },
+  const opName = String(operation?.name || '').replace(/^\/+/, '');
+  if (!opName) {
+    return operation?.response || operation;
+  }
+
+  const deadline = Date.now() + OPERATION_POLL_TIMEOUT_MS;
+  let pollInterval = 1200;
+
+  while (Date.now() < deadline) {
+    await sleep(pollInterval);
+    const opPath = opName.startsWith('v1/') ? `/${opName}` : `/v1/${opName}`;
+    const res = await colabApiFetch(opPath, { method: 'GET', interactive });
+    const rawText = await res.text();
+    if (!res.ok) {
+      throw parseGoogleApiError(rawText, res.status, `轮询运行时创建操作 ${opName} 失败`);
+    }
+    const current = JSON.parse(rawText);
+    if (current.done) {
+      if (current.error) {
+        throw new ColabApiError(current.error.message || '创建运行时操作失败', {
+          code: String(current.error.code || 'OPERATION_ERROR'),
+          details: current.error,
+        });
+      }
+      return current.response || null;
+    }
+    pollInterval = Math.min(3500, Math.round(pollInterval * 1.3));
+  }
+
+  throw new ColabApiError('等待 Colab 运行时创建就绪超时，请稍后调用 list_runtimes 检查。', {
+    code: 'DEADLINE_EXCEEDED',
   });
-  if (!postRes.ok) {
-    const errText = await postRes.text();
-    throw new ColabApiError(
-      `销毁运行时 ${endpoint} 失败 (HTTP ${postRes.status}): ${errText.slice(0, 400)}`,
-      { code: `HTTP_${postRes.status}`, status: postRes.status },
-    );
-  }
-  return { endpoint, unassigned: true };
 }
 
-export async function resolveRuntimeConnection(runtime) {
-  const assignments = await listAssignments();
-  if (assignments.length === 0) {
-    throw new ColabApiError('当前没有活跃的 Colab 运行时，请先创建或使用 colab_auto_run。', {
-      code: 'NO_ACTIVE_RUNTIME',
+export async function createRuntime({
+  accelerator = 'L4',
+  highMem = false,
+  version = '',
+  interactive = true,
+} = {}) {
+  const specs = await listRuntimeSpecs({ interactive });
+  const eligibleSpecs = specs.filter((s) => s.eligible);
+
+  let chosen = eligibleSpecs.find((s) => matchSpecToRequest(s, accelerator, highMem));
+  if (!chosen && !highMem) {
+    // Allow any eligible shape for that accelerator if STANDARD wasn't explicitly named
+    chosen = eligibleSpecs.find((s) => {
+      const want = String(accelerator || 'L4').toUpperCase();
+      return s.accelerator.toUpperCase() === want || s.accelerator.toUpperCase().includes(want);
     });
   }
 
-  const target = runtime ? assignments.find((a) => a.endpoint === runtime) : assignments[0];
-  if (!target) {
-    throw new ColabApiError(`未找到活跃运行时 "${runtime}"`, {
-      code: 'RUNTIME_NOT_FOUND',
-    });
+  if (!chosen) {
+    const availableList = [...new Set(eligibleSpecs.map((s) => s.accelerator))].join(', ') || '无';
+    throw new ColabApiError(
+      `当前账号不支持申请 ${accelerator}${highMem ? ' (High-Mem)' : ''} 规格。当前有资格申请的规格: ${availableList}`,
+      { code: 'SPEC_INELIGIBLE', details: { eligibleSpecs } },
+    );
   }
-  if (!target.runtimeProxyInfo?.url || !target.runtimeProxyInfo?.token) {
-    throw new ColabApiError(`运行时 "${target.endpoint}" 缺少 runtimeProxyInfo 连接信息`, {
+
+  const requestId = crypto.randomUUID();
+  const payload = {
+    runtimeSpec: chosen.key,
+  };
+  if (version) {
+    payload.version = version;
+  }
+
+  const res = await colabApiFetch(`/v1beta/runtimes?requestId=${encodeURIComponent(requestId)}`, {
+    method: 'POST',
+    body: payload,
+    interactive,
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, `创建 ${accelerator} 运行时失败`);
+  }
+
+  const createdOrOp = JSON.parse(rawText);
+  const finalRuntimeObj =
+    createdOrOp?.name?.startsWith('operations/') || 'done' in createdOrOp
+      ? await waitForOperation(createdOrOp, { interactive })
+      : createdOrOp;
+
+  if (finalRuntimeObj?.name && finalRuntimeObj?.connectionInfo) {
+    return normalizeRuntimeObject(finalRuntimeObj);
+  }
+  if (finalRuntimeObj?.name) {
+    return getRuntime(finalRuntimeObj.name, { interactive });
+  }
+
+  // Fallback: fetch active runtimes list to locate newly created runtime
+  const active = await listRuntimes({ interactive });
+  if (active.length > 0) {
+    return active[active.length - 1];
+  }
+  throw new ColabApiError('创建运行时请求已返回，但未能解析运行时连接信息。', {
+    code: 'RUNTIME_MISSING',
+  });
+}
+
+export async function deleteRuntime(
+  runtimeName,
+  { allowMissing = true, interactive = true } = {},
+) {
+  const normalized = normalizeRuntimeName(runtimeName);
+  if (!normalized) {
+    throw new ColabApiError('请提供要销毁的运行时名称', { code: 'INVALID_ARGUMENT' });
+  }
+  const query = allowMissing ? '?allowMissing=true' : '';
+  const res = await colabApiFetch(`/v1beta/${normalized}${query}`, {
+    method: 'DELETE',
+    interactive,
+  });
+  const rawText = await res.text();
+  if (!res.ok) {
+    throw parseGoogleApiError(rawText, res.status, `销毁运行时 ${normalized} 失败`);
+  }
+  return { deleted: true, runtime: normalized };
+}
+
+async function resolveRuntimeConnection(runtimeName) {
+  let target;
+  if (runtimeName) {
+    target = await getRuntime(runtimeName, { interactive: true });
+  } else {
+    const active = await listRuntimes({ interactive: true });
+    if (active.length === 0) {
+      throw new ColabApiError('当前没有活跃的 Colab 运行时，请先创建运行时或使用 colab_auto_run。', {
+        code: 'NO_ACTIVE_RUNTIME',
+      });
+    }
+    target = active[0];
+  }
+
+  // Refresh connectionInfo if expiring within 2 minutes
+  const expMs = target.connectionInfo?.expireTime
+    ? Date.parse(target.connectionInfo.expireTime)
+    : NaN;
+  if (Number.isFinite(expMs) && expMs - Date.now() <= 120_000 && target.name) {
+    target = await getRuntime(target.name, { interactive: true });
+  }
+
+  if (!target.connectionInfo?.url || !target.connectionInfo?.token) {
+    throw new ColabApiError(`运行时 "${target.name}" 缺少有效的 connectionInfo 连接凭据`, {
       code: 'MISSING_CONNECTION_INFO',
     });
   }
+
   return {
-    endpoint: target.endpoint,
+    endpoint: target.name,
+    runtimeId: target.runtimeId,
     accelerator: target.accelerator,
-    url: target.runtimeProxyInfo.url,
-    token: target.runtimeProxyInfo.token,
+    url: target.connectionInfo.url,
+    token: target.connectionInfo.token,
+    expireTime: target.connectionInfo.expireTime,
   };
 }
 
-function buildProxyUrl(baseUrl, subPath, token, extraParams = {}) {
+function buildRuntimeUrl(baseUrl, subPath, extraParams = {}) {
   const cleanBase = String(baseUrl).replace(/\/+$/, '');
   const cleanSub = String(subPath).replace(/^\/+/, '');
   const u = new URL(`${cleanBase}/${cleanSub}`);
-  u.searchParams.set('authuser', '0');
-  u.searchParams.set('colab-runtime-proxy-token', token);
   for (const [k, v] of Object.entries(extraParams)) {
     if (v !== undefined && v !== null) {
       u.searchParams.set(k, String(v));
@@ -998,19 +1238,31 @@ function buildProxyUrl(baseUrl, subPath, token, extraParams = {}) {
   return u.toString();
 }
 
-async function ensureKernel(proxyUrl, proxyToken, preferredKernelId) {
-  const headers = {
-    Accept: 'application/json',
-    'Content-Type': 'application/json',
-    'X-Colab-Client-Agent': 'colab-cli',
+function buildRuntimeHeaders(proxyToken, extra = {}) {
+  return {
+    'User-Agent': CLIENT_USER_AGENT,
     'X-Colab-Runtime-Proxy-Token': proxyToken,
+    ...extra,
   };
+}
+
+async function ensureKernel(proxyUrl, proxyToken, preferredKernelId) {
+  const headers = buildRuntimeHeaders(proxyToken, {
+    'Content-Type': 'application/json',
+  });
 
   if (preferredKernelId) {
-    return preferredKernelId;
+    const checkUrl = buildRuntimeUrl(
+      proxyUrl,
+      `api/kernels/${encodeURIComponent(preferredKernelId)}`,
+    );
+    const checkRes = await fetch(checkUrl, { method: 'GET', headers });
+    if (checkRes.ok) {
+      return preferredKernelId;
+    }
   }
 
-  const listUrl = buildProxyUrl(proxyUrl, 'api/kernels', proxyToken);
+  const listUrl = buildRuntimeUrl(proxyUrl, 'api/kernels');
   const listRes = await fetch(listUrl, { method: 'GET', headers });
   if (listRes.ok) {
     const kernels = await listRes.json().catch(() => []);
@@ -1055,7 +1307,9 @@ export async function executeCodeOnRuntime({
   const httpUrl = new URL(conn.url);
   const wsProto = httpUrl.protocol === 'http:' ? 'ws:' : 'wss:';
   const basePath = httpUrl.pathname.replace(/\/+$/, '');
-  const wsUrl = new URL(`${wsProto}//${httpUrl.host}${basePath}/api/kernels/${encodeURIComponent(kernelId)}/channels`);
+  const wsUrl = new URL(
+    `${wsProto}//${httpUrl.host}${basePath}/api/kernels/${encodeURIComponent(kernelId)}/channels`,
+  );
   wsUrl.searchParams.set('session_id', wsSessionId);
   wsUrl.searchParams.set('colab-runtime-proxy-token', conn.token);
 
@@ -1187,7 +1441,9 @@ export async function executeCodeOnRuntime({
           }
         } else if (msgType === 'error') {
           status = 'error';
-          const tb = Array.isArray(content.traceback) ? content.traceback.map(stripAnsi).join('\n') : '';
+          const tb = Array.isArray(content.traceback)
+            ? content.traceback.map(stripAnsi).join('\n')
+            : '';
           errors.push({
             ename: content.ename || 'Error',
             evalue: content.evalue || '',
@@ -1207,7 +1463,7 @@ export async function executeCodeOnRuntime({
           }
         }
       } catch {
-        // 忽略非 JSON 二进制帧
+        // ignore non-JSON frames
       }
     });
   });
@@ -1230,15 +1486,13 @@ function encodeRemotePath(remotePath) {
 export async function uploadFile({ runtime, localPath, remotePath }) {
   const conn = await resolveRuntimeConnection(runtime);
   const encodedPath = encodeRemotePath(remotePath);
-  const endpoint = buildProxyUrl(conn.url, `api/contents/${encodedPath}`, conn.token);
+  const endpoint = buildRuntimeUrl(conn.url, `api/contents/${encodedPath}`);
 
   const buffer = await fs.readFile(localPath);
   const totalBytes = buffer.byteLength;
-  const headers = {
+  const headers = buildRuntimeHeaders(conn.token, {
     'Content-Type': 'application/json',
-    'X-Colab-Client-Agent': 'colab-cli',
-    'X-Colab-Runtime-Proxy-Token': conn.token,
-  };
+  });
 
   if (totalBytes <= CHUNK_THRESHOLD_BYTES) {
     const res = await fetch(endpoint, {
@@ -1311,19 +1565,15 @@ export async function uploadFile({ runtime, localPath, remotePath }) {
 export async function downloadFile({ runtime, remotePath, localPath }) {
   const conn = await resolveRuntimeConnection(runtime);
   const encodedPath = encodeRemotePath(remotePath);
-  const filesUrl = buildProxyUrl(conn.url, `files/${encodedPath}`, conn.token);
-
-  const headers = {
-    'X-Colab-Client-Agent': 'colab-cli',
-    'X-Colab-Runtime-Proxy-Token': conn.token,
-  };
+  const filesUrl = buildRuntimeUrl(conn.url, `files/${encodedPath}`);
+  const headers = buildRuntimeHeaders(conn.token);
 
   let data;
   const res = await fetch(filesUrl, { method: 'GET', headers });
   if (res.ok) {
     data = Buffer.from(await res.arrayBuffer());
   } else if (res.status === 404) {
-    const contentsUrl = buildProxyUrl(conn.url, `api/contents/${encodedPath}`, conn.token, {
+    const contentsUrl = buildRuntimeUrl(conn.url, `api/contents/${encodedPath}`, {
       content: '1',
     });
     const cRes = await fetch(contentsUrl, { method: 'GET', headers });

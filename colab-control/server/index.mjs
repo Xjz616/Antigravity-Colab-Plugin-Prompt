@@ -1,24 +1,24 @@
 #!/usr/bin/env node
 import readline from 'node:readline';
 import {
-  assignRuntime,
   clearCredentials,
   ColabApiError,
   completeBrowserOAuthManual,
+  createRuntime,
+  deleteRuntime,
   downloadFile,
   ensureAuthenticated,
   executeCodeOnRuntime,
-  getCcuInfo,
   getCredentialStatus,
   getOAuthSessionStatus,
-  getUserInfo,
-  listAssignments,
+  getSubscription,
+  listRuntimes,
+  listRuntimeSpecs,
+  saveOAuthConfig,
   startBrowserOAuthLogin,
-  unassignRuntime,
   uploadFile,
 } from './colab-client.mjs';
 import {
-  CARD_RATES,
   DASHBOARD_MIME_TYPE,
   DASHBOARD_URI,
   renderDashboardHtml,
@@ -26,32 +26,30 @@ import {
 
 const SERVER_INFO = {
   name: 'colab-control',
-  version: '2.1.0',
+  version: '3.0.0',
 };
 
-const SUPPORTED_ACCELERATORS = ['T4', 'L4', 'A100', 'H100', 'G4', 'TPU_V5E1', 'TPU_V6E1', 'CPU'];
+const SUPPORTED_ACCELERATORS = ['CPU', 'T4', 'L4', 'A100', 'H100', 'G4', 'TPU_V5E1', 'TPU_V6E1'];
 
 const TOOLS = [
   {
     name: 'colab_open_settings',
-    title: 'Colab 设置与剩余额度',
+    title: 'Colab 状态与授权面板',
     description:
-      '打开 Colab Control 可视化设置与剩余额度面板，支持零配置浏览器 Google OAuth 一键登录（含自动续期）及实时查看剩余 CCU 额度与活跃实例。',
+      '打开 Colab Control 可视化控制面板，用于配置用户自有 GCP OAuth 2.0 凭据与 Quota Project、发起 Google 账号授权，以及查看订阅层级、可用 GPU/TPU 规格与活跃运行时。',
     inputSchema: {
       type: 'object',
       properties: {
         tab: {
           type: 'string',
           enum: ['overview', 'runtimes'],
-          description: '可选初始打开的标签页：overview（额度与授权）或 runtimes（实例与算力）',
+          description: '可选初始打开的标签页：overview（状态与授权）或 runtimes（实例与算力）',
         },
       },
       additionalProperties: false,
     },
     _meta: {
-      ui: {
-        resourceUri: DASHBOARD_URI,
-      },
+      ui: { resourceUri: DASHBOARD_URI },
       'com.google.antigravity/ui': {
         entrypoints: [
           { type: 'aux_pane', title: 'Colab 算力面板' },
@@ -61,47 +59,74 @@ const TOOLS = [
     },
   },
   {
-    name: 'colab_login',
+    name: 'colab_configure_oauth',
     description:
-      '触发零配置 Google OAuth 2.0 浏览器登录，等待授权完成后持久化保存凭证（含 refresh_token）并返回账号与剩余 CCU 余额。',
+      '保存用户自有 Google Cloud 项目的 Desktop OAuth 2.0 凭据（client_id、client_secret）及 quota_project（x-goog-user-project），仅本地 0600 持久化存储。',
     inputSchema: {
       type: 'object',
-      properties: {},
-      additionalProperties: false,
-    },
-    _meta: {
-      ui: {
-        resourceUri: DASHBOARD_URI,
+      properties: {
+        client_id: {
+          type: 'string',
+          description: '用户自有 GCP 项目的 Desktop OAuth Client ID',
+        },
+        client_secret: {
+          type: 'string',
+          description: '用户自有 GCP 项目的 Desktop OAuth Client Secret',
+        },
+        quota_project: {
+          type: 'string',
+          description: '已启用 colaboratory.googleapis.com 的 GCP Quota Project ID',
+        },
       },
+      required: ['client_id', 'client_secret'],
+      additionalProperties: false,
     },
   },
   {
-    name: 'colab_logout',
-    description: '退出当前登录的 Google Colab 账号并清除本地持久化凭证文件。',
+    name: 'colab_login',
+    description:
+      '使用用户自有 GCP OAuth 2.0 凭据发起标准浏览器授权（PKCE + 127.0.0.1 本地回调），完成后保存刷新令牌并返回官方 Colab API 状态。',
     inputSchema: {
       type: 'object',
       properties: {},
       additionalProperties: false,
     },
+    _meta: { ui: { resourceUri: DASHBOARD_URI } },
+  },
+  {
+    name: 'colab_logout',
+    description: '退出当前登录的 Google Colab 账号并清除本地持久化授权令牌。',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'colab_status',
+    description:
+      '通过官方 colaboratory.googleapis.com REST API 查询当前账号的 Colab 订阅层级（Free / Pro / Pro+）、有资格使用的 CPU/GPU/TPU 规格清单与活跃运行时列表，并渲染状态面板。',
+    inputSchema: {
+      type: 'object',
+      properties: {},
+      additionalProperties: false,
+    },
+    _meta: { ui: { resourceUri: DASHBOARD_URI } },
   },
   {
     name: 'colab_balance',
     description:
-      '查询 Google Colab 剩余计算单元（CCU）、当前消耗速率、订阅等级与活跃运行时列表，并在支持的界面中渲染原生余额仪表盘。若尚未登录，将自动弹出浏览器完成 OAuth 授权后继续返回结果。',
+      'colab_status 的兼容别名：通过官方 Colab REST API 返回订阅层级、可用硬件规格与活跃运行时（官方 API 不公开非公开 CCU 精确数值）。',
     inputSchema: {
       type: 'object',
       properties: {},
       additionalProperties: false,
     },
-    _meta: {
-      ui: {
-        resourceUri: DASHBOARD_URI,
-      },
-    },
+    _meta: { ui: { resourceUri: DASHBOARD_URI } },
   },
   {
     name: 'colab_list_specs',
-    description: '列出当前账号有资格申请的 Google Colab CPU / GPU / TPU 运行时规格与订阅等级。',
+    description: '调用官方 v1beta/runtimespecs 与 v1beta/subscription 列出当前账号有资格申请的 CPU / GPU / TPU 运行时规格。',
     inputSchema: {
       type: 'object',
       properties: {},
@@ -111,7 +136,7 @@ const TOOLS = [
   {
     name: 'colab_auto_run',
     description:
-      '一键自动调度 Colab 算力：未登录自动弹浏览器登录 -> 查余额防超支 -> 优先复用同规格活跃实例或按需创建（默认 L4，不可用时回退 T4）-> 通过原生 WebSocket 远程执行 Python -> 无论成功与否在 finally 中按 auto_stop 自动销毁新开实例。',
+      '一键自动调度 Colab 官方算力：校验授权 -> 优先复用同规格活跃实例或按官方可用规格创建（默认 L4，无资格或无余量时自动回退 T4）-> 通过授权 Jupyter WebSocket 执行 Python -> 在 finally 中按 auto_stop 自动释放新创建的实例。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -135,10 +160,10 @@ const TOOLS = [
           default: true,
           description: '执行结束后是否自动销毁本次新创建的运行时，默认 true',
         },
-        min_balance: {
-          type: 'number',
-          default: 2.0,
-          description: '最低剩余 CCU 门槛，低于该值时拒绝开卡，默认 2.0',
+        high_mem: {
+          type: 'boolean',
+          default: false,
+          description: '是否请求高内存规格（需账号具备对应规格资格）',
         },
       },
       required: ['code'],
@@ -147,7 +172,7 @@ const TOOLS = [
   },
   {
     name: 'colab_create_runtime',
-    description: '按指定卡型手动创建一个 Google Colab 运行时（T4 / L4 / A100 / H100 / G4 / TPU_V5E1 / TPU_V6E1 / CPU）。',
+    description: '调用官方 v1beta/runtimes 按指定卡型创建一个 Google Colab 运行时（需当前账号有资格使用该规格）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -160,7 +185,7 @@ const TOOLS = [
         high_mem: {
           type: 'boolean',
           default: false,
-          description: '是否请求高内存机型（仅部分卡型支持）',
+          description: '是否请求高内存机型（仅部分规格支持）',
         },
       },
       additionalProperties: false,
@@ -169,7 +194,7 @@ const TOOLS = [
   {
     name: 'colab_exec',
     description:
-      '在指定的 Colab 运行时中通过原生 Jupyter WebSocket 执行 Python 代码。传入返回的 session (kernelId) 可复用远端状态与变量。',
+      '通过官方 connectionInfo 授权的 Jupyter Kernel WebSocket 在指定 Colab 运行时中执行 Python 代码。传入返回的 session (kernelId) 可复用远端状态与变量。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -179,7 +204,7 @@ const TOOLS = [
         },
         runtime: {
           type: 'string',
-          description: '目标运行时 endpoint 名称（不传时默认使用第一个活跃运行时）',
+          description: '目标运行时名称（如 runtimes/{id}，不传时默认使用第一个活跃运行时）',
         },
         session: {
           type: 'string',
@@ -200,7 +225,7 @@ const TOOLS = [
   {
     name: 'colab_transfer_file',
     description:
-      '通过运行时代理在本地路径与 Colab 运行时路径间直传文件（上传超过 30MB 自动分片，下载直接拉取）。',
+      '通过官方 connectionInfo 授权的 Jupyter 文件通道（GET /files/{path} 与 PUT /api/contents/{path}）在本地与 Colab 运行时之间直传文件（上传超过 30MB 自动分片）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -211,7 +236,7 @@ const TOOLS = [
         },
         runtime: {
           type: 'string',
-          description: '目标运行时 endpoint 名称',
+          description: '目标运行时名称（如 runtimes/{id}）',
         },
         local_path: {
           type: 'string',
@@ -219,7 +244,7 @@ const TOOLS = [
         },
         remote_path: {
           type: 'string',
-          description: 'Colab 运行时内路径（如 content/data.tar.gz）',
+          description: 'Colab 运行时内路径（不带前导 /，如 content/data.tar.gz）',
         },
       },
       required: ['direction', 'runtime', 'local_path', 'remote_path'],
@@ -229,13 +254,13 @@ const TOOLS = [
   {
     name: 'colab_stop_runtime',
     description:
-      '销毁单个指定运行时或通过 stop_all: true 一键清空全部活跃实例，并自动刷新最新算力余额与仪表盘。',
+      '调用官方 DELETE v1beta/runtimes/{id} 销毁单个指定运行时，或通过 stop_all: true 清空全部活跃实例，并刷新状态面板。',
     inputSchema: {
       type: 'object',
       properties: {
         runtime: {
           type: 'string',
-          description: '要销毁的运行时 endpoint 名称（当 stop_all 为 false 时必填）',
+          description: '要销毁的运行时名称（当 stop_all 为 false 时必填）',
         },
         stop_all: {
           type: 'boolean',
@@ -245,38 +270,47 @@ const TOOLS = [
       },
       additionalProperties: false,
     },
-    _meta: {
-      ui: {
-        resourceUri: DASHBOARD_URI,
-      },
-    },
+    _meta: { ui: { resourceUri: DASHBOARD_URI } },
   },
   {
     name: 'colab_ui_get_state',
-    description: 'UI 面板内部工具：获取当前登录状态与最新剩余额度快照。',
+    description: 'UI 面板内部工具：获取当前授权状态、订阅层级、可用规格与活跃运行时快照。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
+    name: 'colab_ui_save_oauth_config',
+    description: 'UI 面板内部工具：保存用户自有 GCP OAuth 2.0 凭据与 Quota Project。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        client_id: { type: 'string' },
+        client_secret: { type: 'string' },
+        quota_project: { type: 'string' },
+      },
+      required: ['client_id', 'client_secret'],
+      additionalProperties: false,
+    },
+    _meta: { ui: { visibility: ['app'] } },
+  },
+  {
     name: 'colab_ui_oauth_start',
-    description: 'UI 面板内部工具：启动零配置 Google OAuth 2.0 浏览器登录。',
+    description: 'UI 面板内部工具：使用用户自有 GCP OAuth 凭据发起浏览器授权。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
     name: 'colab_ui_oauth_status',
-    description: 'UI 面板内部工具：查询当前 OAuth 授权进度并在成功后返回最新额度快照。',
+    description: 'UI 面板内部工具：查询当前 OAuth 授权进度并在成功后返回最新状态快照。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     _meta: { ui: { visibility: ['app'] } },
   },
   {
     name: 'colab_ui_oauth_complete',
-    description: 'UI 面板内部工具：粘贴回调 URL 或授权码手动完成 OAuth 授权并刷新最新额度。',
+    description: 'UI 面板内部工具：粘贴回调 URL 或授权码手动完成 OAuth 授权。',
     inputSchema: {
       type: 'object',
-      properties: {
-        code_or_url: { type: 'string' },
-      },
+      properties: { code_or_url: { type: 'string' } },
       required: ['code_or_url'],
       additionalProperties: false,
     },
@@ -284,36 +318,20 @@ const TOOLS = [
   },
   {
     name: 'colab_ui_logout',
-    description: 'UI 面板内部工具：退出登录并清除本地持久化凭证。',
+    description: 'UI 面板内部工具：退出登录并清除本地持久化授权令牌。',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     _meta: { ui: { visibility: ['app'] } },
   },
 ];
 
-function renderUnicodeBar(balance, maxScale = 100, width = 20) {
-  const ratio = Math.max(0, Math.min(1, balance / maxScale));
-  const filled = Math.round(ratio * width);
-  return `${'█'.repeat(filled)}${'░'.repeat(width - filled)}`;
-}
-
 function matchesAccelerator(rt, target) {
-  const accel = String(rt?.accelerator || 'NONE').toUpperCase();
+  const accel = String(rt?.accelerator || 'CPU').toUpperCase();
   const want = String(target || 'L4').toUpperCase();
   if (accel === want) return true;
   if (want === 'CPU') return accel === 'CPU' || accel === 'NONE';
   if (want === 'TPU_V5E1') return accel === 'V5E1' || accel === 'TPU_V5E1';
   if (want === 'TPU_V6E1') return accel === 'V6E1' || accel === 'TPU_V6E1';
   return accel.includes(want);
-}
-
-function buildEstimatedHours(balance) {
-  const safeBal = Math.max(0, Number(balance) || 0);
-  return CARD_RATES.map((card) => ({
-    id: card.id,
-    label: card.label,
-    rate: card.rate,
-    hours: Number((safeBal / card.rate).toFixed(1)),
-  }));
 }
 
 async function fetchDashboardSnapshot({ interactive = true } = {}) {
@@ -327,55 +345,51 @@ async function fetchDashboardSnapshot({ interactive = true } = {}) {
       snapshot: {
         auth,
         subscriptionTier: '未登录',
-        currentBalance: 0,
-        consumptionRateHourly: 0,
-        assignmentsCount: 0,
-        estimatedHours: buildEstimatedHours(0),
+        runtimeSpecs: [],
         runtimes: [],
         updatedAt: new Date().toISOString(),
-        warning: '尚未登录 Google Colab 账号，点击「一键打开浏览器登录」即可自动完成授权。',
+        warning: auth.oauthConfigured
+          ? '已配置自有 GCP OAuth 凭据，点击「发起 Google 授权」即可完成登录。'
+          : '尚未配置自有 GCP OAuth 凭据或官方 google-colab-cli 登录态，请先在下方完成配置。',
       },
       warnings: ['未登录'],
     };
   }
 
-  const [ccuRes, assignRes, userInfoRes] = await Promise.allSettled([
-    getCcuInfo({ interactive }),
-    listAssignments({ interactive }),
-    getUserInfo({ interactive }),
+  const [subRes, specsRes, runtimesRes] = await Promise.allSettled([
+    getSubscription({ interactive }),
+    listRuntimeSpecs({ interactive }),
+    listRuntimes({ interactive }),
   ]);
 
   const warnings = [];
-  const ccu =
-    ccuRes.status === 'fulfilled'
-      ? ccuRes.value
-      : (warnings.push(`余额查询异常: ${ccuRes.reason?.message || ccuRes.reason}`),
-        { currentBalance: 0, consumptionRateHourly: 0, assignmentsCount: 0 });
+  const subscriptionTier =
+    subRes.status === 'fulfilled'
+      ? subRes.value.subscriptionTier
+      : (warnings.push(`订阅查询异常: ${subRes.reason?.message || subRes.reason}`), 'Unknown');
+
+  const runtimeSpecs =
+    specsRes.status === 'fulfilled'
+      ? specsRes.value
+      : (warnings.push(`规格查询异常: ${specsRes.reason?.message || specsRes.reason}`), []);
 
   const runtimes =
-    assignRes.status === 'fulfilled'
-      ? assignRes.value.map((item) => ({
-          endpoint: item.endpoint,
-          name: item.endpoint,
-          accelerator: item.accelerator === 'NONE' ? 'CPU' : item.accelerator,
-          machineShape: item.machineShape,
-          state: 'RUNNING',
+    runtimesRes.status === 'fulfilled'
+      ? runtimesRes.value.map((item) => ({
+          name: item.name,
+          runtimeId: item.runtimeId,
+          endpoint: item.name,
+          accelerator: item.accelerator,
+          shape: item.shape,
+          state: item.state,
+          expireTime: item.connectionInfo?.expireTime || null,
         }))
-      : (warnings.push(`实例列表查询异常: ${assignRes.reason?.message || assignRes.reason}`), []);
+      : (warnings.push(`运行时查询异常: ${runtimesRes.reason?.message || runtimesRes.reason}`), []);
 
-  const subscriptionTier =
-    userInfoRes.status === 'fulfilled'
-      ? userInfoRes.value.subscriptionTier
-      : 'Standard';
-
-  const estimatedHours = buildEstimatedHours(ccu.currentBalance);
   const snapshot = {
     auth,
     subscriptionTier,
-    currentBalance: ccu.currentBalance,
-    consumptionRateHourly: ccu.consumptionRateHourly,
-    assignmentsCount: ccu.assignmentsCount || runtimes.length,
-    estimatedHours,
+    runtimeSpecs,
     runtimes,
     updatedAt: new Date().toISOString(),
     warning: warnings.length > 0 ? warnings.join('；') : undefined,
@@ -384,32 +398,43 @@ async function fetchDashboardSnapshot({ interactive = true } = {}) {
   return { snapshot, warnings };
 }
 
-function formatBalanceText(snapshot, extraPrefix = '') {
-  const bar = renderUnicodeBar(snapshot.currentBalance, 100, 20);
-  const statusIcon =
-    snapshot.currentBalance < 5 ? '[低余额预警]' : snapshot.currentBalance < 20 ? '[中等]' : '[充足]';
+function formatStatusText(snapshot, extraPrefix = '') {
   const lines = [];
   if (extraPrefix) lines.push(extraPrefix, '');
   const accountLabel = snapshot.auth?.email ? ` | 账号: ${snapshot.auth.email}` : '';
-  lines.push(`Colab 算力状态（套餐: ${snapshot.subscriptionTier}${accountLabel}）`);
-  lines.push(`剩余 CCU: ${snapshot.currentBalance.toFixed(2)} ${statusIcon} [${bar}]`);
-  lines.push(`消耗速率: ${snapshot.consumptionRateHourly.toFixed(2)} CU/h | 活跃实例: ${snapshot.assignmentsCount} 台`);
-  lines.push('');
-  lines.push('各卡型预估可用时长:');
-  for (const item of snapshot.estimatedHours) {
-    lines.push(`  - ${item.label.padEnd(10, ' ')} (~${item.rate} CU/h): 约 ${item.hours.toFixed(1)} 小时`);
+  const sourceLabel =
+    snapshot.auth?.authSource === 'colab-cli'
+      ? ' | 凭据来源: colab-cli'
+      : snapshot.auth?.authSource === 'plugin-oauth'
+        ? ' | 凭据来源: 自有 GCP OAuth'
+        : '';
+  lines.push(`Colab 官方 API 状态（套餐: ${snapshot.subscriptionTier}${accountLabel}${sourceLabel}）`);
+  if (snapshot.auth?.quotaProject) {
+    lines.push(`Quota Project: ${snapshot.auth.quotaProject}`);
   }
+
+  const eligibleSpecs = (snapshot.runtimeSpecs || []).filter((s) => s.eligible);
+  if (eligibleSpecs.length > 0) {
+    const labels = eligibleSpecs.map(
+      (s) => `${s.accelerator}${s.shape && s.shape.includes('HIGH') ? ' (High-Mem)' : ''}`,
+    );
+    lines.push(`可用硬件规格 (${eligibleSpecs.length} 项): ${[...new Set(labels)].join(', ')}`);
+  } else {
+    lines.push('可用硬件规格: 暂无数据');
+  }
+
   lines.push('');
-  if (snapshot.runtimes.length === 0) {
+  if (!snapshot.runtimes || snapshot.runtimes.length === 0) {
     lines.push('活跃实例: 无');
   } else {
-    lines.push('活跃实例:');
+    lines.push(`活跃实例 (${snapshot.runtimes.length} 台):`);
     for (const rt of snapshot.runtimes) {
-      lines.push(`  - ${rt.endpoint} (${rt.accelerator}, ${rt.state})`);
+      const exp = rt.expireTime ? ` | Token 过期: ${rt.expireTime}` : '';
+      lines.push(`  - ${rt.name} (${rt.accelerator}, ${rt.state}${exp})`);
     }
   }
   if (snapshot.warning) {
-    lines.push('', `警告: ${snapshot.warning}`);
+    lines.push('', `提示: ${snapshot.warning}`);
   }
   return lines.join('\n');
 }
@@ -423,14 +448,35 @@ async function handleColabOpenSettings(args = {}) {
       {
         type: 'text',
         text: snapshot.auth?.authenticated
-          ? formatBalanceText(snapshot, '已打开 Colab Control 算力面板。')
-          : '已打开 Colab Control 算力面板（当前未登录，点击「1. 发起 Google 授权」即可拉起浏览器完成授权）。',
+          ? formatStatusText(snapshot, '已打开 Colab Control 算力面板。')
+          : '已打开 Colab Control 算力面板（请先配置自有 GCP OAuth 凭据或登录官方 google-colab-cli）。',
       },
     ],
     structuredContent: {
       ...snapshot,
       initialTab,
       oauth: getOAuthSessionStatus(),
+    },
+  };
+}
+
+async function handleColabConfigureOAuth(args = {}) {
+  const saved = await saveOAuthConfig({
+    client_id: args.client_id,
+    client_secret: args.client_secret,
+    quota_project: args.quota_project,
+  });
+  return {
+    content: [
+      {
+        type: 'text',
+        text: `已保存自有 GCP OAuth 凭据至 ${saved.configPath}${saved.quotaProject ? `（Quota Project: ${saved.quotaProject}）` : ''}。现在可调用 colab_login 发起授权。`,
+      },
+    ],
+    structuredContent: {
+      configured: saved.configured,
+      quotaProject: saved.quotaProject || null,
+      configPath: saved.configPath,
     },
   };
 }
@@ -442,9 +488,9 @@ async function handleColabLogin() {
     content: [
       {
         type: 'text',
-        text: formatBalanceText(
+        text: formatStatusText(
           snapshot,
-          `Google Colab 登录成功${loginRes.email ? `（${loginRes.email}）` : ''}，凭证已自动持久化。`,
+          `Google Colab API 授权成功${loginRes.email ? `（${loginRes.email}）` : ''}，令牌已本地持久化。`,
         ),
       },
     ],
@@ -458,45 +504,34 @@ async function handleColabLogin() {
 async function handleColabLogout() {
   const cleared = await clearCredentials();
   return {
-    content: [{ type: 'text', text: `已退出登录并清除本地凭证 (${cleared.authPath})。` }],
+    content: [{ type: 'text', text: `已退出登录并清除本地持久化令牌 (${cleared.authPath})。` }],
     structuredContent: cleared,
   };
 }
 
-async function handleColabBalance() {
+async function handleColabStatus() {
   const { snapshot } = await fetchDashboardSnapshot({ interactive: true });
   return {
-    content: [{ type: 'text', text: formatBalanceText(snapshot) }],
+    content: [{ type: 'text', text: formatStatusText(snapshot) }],
     structuredContent: snapshot,
   };
 }
 
 async function handleColabListSpecs() {
   await ensureAuthenticated();
-  let userInfo;
-  try {
-    userInfo = await getUserInfo({ interactive: true });
-  } catch (err) {
-    const ccu = await getCcuInfo({ interactive: true });
-    const fallback = {
-      subscriptionTier: 'Unknown',
-      currentBalance: ccu.currentBalance,
-      eligibleAccelerators: [
-        { variant: 'DEFAULT', models: ['CPU'] },
-        { variant: 'GPU', models: ['T4', 'L4', 'A100'] },
-        { variant: 'TPU', models: ['V5E1'] },
-      ],
-      note: `user-info 接口暂不可用 (${err.message})，已返回常用规格参考。`,
-    };
-    return {
-      content: [{ type: 'text', text: JSON.stringify(fallback, null, 2) }],
-      structuredContent: fallback,
-    };
-  }
-
+  const [sub, specs] = await Promise.all([
+    getSubscription({ interactive: true }),
+    listRuntimeSpecs({ interactive: true }),
+  ]);
+  const payload = {
+    subscriptionTier: sub.subscriptionTier,
+    rawTier: sub.tier,
+    eligibleSpecs: specs.filter((s) => s.eligible),
+    ineligibleSpecs: specs.filter((s) => !s.eligible),
+  };
   return {
-    content: [{ type: 'text', text: JSON.stringify(userInfo, null, 2) }],
-    structuredContent: userInfo,
+    content: [{ type: 'text', text: JSON.stringify(payload, null, 2) }],
+    structuredContent: payload,
   };
 }
 
@@ -510,18 +545,20 @@ async function handleColabCreateRuntime(args = {}) {
   }
   const highMem = Boolean(args.high_mem);
   await ensureAuthenticated();
-  const created = await assignRuntime({ accelerator, highMem });
+  const created = await createRuntime({ accelerator, highMem });
   return {
     content: [
       {
         type: 'text',
-        text: `已创建 Colab 运行时 (${created.accelerator}): ${created.endpoint}`,
+        text: `已通过官方 API 创建 Colab 运行时 (${created.accelerator}): ${created.name}`,
       },
     ],
     structuredContent: {
       accelerator: created.accelerator,
-      runtime: created.endpoint,
-      reusedByAssign: created.reusedByAssign,
+      runtime: created.name,
+      runtimeId: created.runtimeId,
+      shape: created.shape,
+      expireTime: created.connectionInfo?.expireTime || null,
     },
   };
 }
@@ -532,9 +569,7 @@ function formatExecOutput(execRes) {
   if (execRes.results?.length) parts.push(execRes.results.join('\n'));
   if (execRes.stderr) parts.push(`[stderr]\n${execRes.stderr.trimEnd()}`);
   if (execRes.errors?.length) {
-    parts.push(
-      ...execRes.errors.map((e) => e.traceback || `${e.ename}: ${e.evalue}`),
-    );
+    parts.push(...execRes.errors.map((e) => e.traceback || `${e.ename}: ${e.evalue}`));
   }
   return parts.join('\n') || '(无输出)';
 }
@@ -579,53 +614,41 @@ async function handleColabAutoRun(args = {}) {
   const requestedAccelerator = String(args.accelerator || 'L4').toUpperCase();
   const reuseExisting = args.reuse_existing !== false;
   const autoStop = args.auto_stop !== false;
-  const minBalance = Number.isFinite(Number(args.min_balance)) ? Number(args.min_balance) : 2.0;
+  const highMem = Boolean(args.high_mem);
 
-  // 1. 确保已登录（未登录自动弹浏览器）
   await ensureAuthenticated();
 
-  // 2. 查询余额，防止超支
-  const ccu = await getCcuInfo({ interactive: true });
-  if (requestedAccelerator !== 'CPU' && ccu.currentBalance < minBalance) {
-    throw new ColabApiError(
-      `当前 CCU 余额 (${ccu.currentBalance.toFixed(2)}) 低于设定门槛 (${minBalance.toFixed(2)})，已中止开卡。如需继续请调低 min_balance 或使用 CPU。`,
-      { code: 'INSUFFICIENT_BALANCE' },
-    );
-  }
-
-  let runtimeEndpoint = '';
+  let runtimeName = '';
   let actualAccelerator = requestedAccelerator;
   let reused = false;
   let createdByThisCall = false;
   let stopped = false;
   let stopError = null;
 
-  // 3. 优先复用同规格活跃实例
+  // 1. 优先复用同规格活跃运行时（遵循官方复用建议）
   if (reuseExisting) {
-    const existingList = await listAssignments({ interactive: true });
+    const existingList = await listRuntimes({ interactive: true });
     const matched = existingList.find((rt) => matchesAccelerator(rt, requestedAccelerator));
     if (matched) {
-      runtimeEndpoint = matched.endpoint;
-      actualAccelerator = matched.accelerator === 'NONE' ? 'CPU' : matched.accelerator;
+      runtimeName = matched.name;
+      actualAccelerator = matched.accelerator;
       reused = true;
     }
   }
 
-  // 4. 若无可复用实例，按需创建（L4 不可用时回退 T4）
-  if (!runtimeEndpoint) {
+  // 2. 按需创建（L4 无资格或无余量时自动回退 T4）
+  if (!runtimeName) {
     try {
-      const created = await assignRuntime({ accelerator: requestedAccelerator });
-      runtimeEndpoint = created.endpoint;
+      const created = await createRuntime({ accelerator: requestedAccelerator, highMem });
+      runtimeName = created.name;
       actualAccelerator = created.accelerator;
-      createdByThisCall = !created.reusedByAssign;
-      reused = Boolean(created.reusedByAssign);
+      createdByThisCall = true;
     } catch (err) {
       if (requestedAccelerator === 'L4') {
-        const fallback = await assignRuntime({ accelerator: 'T4' });
-        runtimeEndpoint = fallback.endpoint;
+        const fallback = await createRuntime({ accelerator: 'T4', highMem: false });
+        runtimeName = fallback.name;
         actualAccelerator = fallback.accelerator;
-        createdByThisCall = !fallback.reusedByAssign;
-        reused = Boolean(fallback.reusedByAssign);
+        createdByThisCall = true;
       } else {
         throw err;
       }
@@ -637,17 +660,16 @@ async function handleColabAutoRun(args = {}) {
 
   try {
     execOutcome = await executeCodeOnRuntime({
-      runtime: runtimeEndpoint,
+      runtime: runtimeName,
       code,
       timeoutMs: 180_000,
     });
   } catch (err) {
     execError = err;
   } finally {
-    // 5. 无论成功与否，按 auto_stop 自动销毁本次新创建的实例
-    if (autoStop && createdByThisCall && runtimeEndpoint) {
+    if (autoStop && createdByThisCall && runtimeName) {
       try {
-        await unassignRuntime(runtimeEndpoint);
+        await deleteRuntime(runtimeName, { allowMissing: true });
         stopped = true;
       } catch (err) {
         stopError = err?.message || String(err);
@@ -657,19 +679,18 @@ async function handleColabAutoRun(args = {}) {
 
   if (execError) {
     const suffix = stopped
-      ? `（已自动销毁新创建的运行时 ${runtimeEndpoint}）`
+      ? `（已自动销毁新创建的运行时 ${runtimeName}）`
       : stopError
-        ? `（警告：自动销毁运行时 ${runtimeEndpoint} 失败: ${stopError}）`
+        ? `（警告：自动销毁运行时 ${runtimeName} 失败: ${stopError}）`
         : '';
     throw new ColabApiError(`colab_auto_run 执行失败: ${execError.message}${suffix}`, {
       code: execError.code || 'EXEC_ERROR',
-      details: { runtime: runtimeEndpoint, actualAccelerator, reused, stopped, stopError },
+      details: { runtime: runtimeName, actualAccelerator, reused, stopped, stopError },
     });
   }
 
   const summary = {
-    balanceBefore: ccu.currentBalance,
-    runtime: runtimeEndpoint,
+    runtime: runtimeName,
     accelerator: actualAccelerator,
     reused,
     autoStopped: stopped,
@@ -682,7 +703,7 @@ async function handleColabAutoRun(args = {}) {
       {
         type: 'text',
         text: [
-          `Colab 自动执行完成（卡型: ${actualAccelerator} | 实例: ${runtimeEndpoint} | ${reused ? '复用现有' : '新创建'} | ${stopped ? '已自动销毁' : '保留运行'}）`,
+          `Colab 自动执行完成（卡型: ${actualAccelerator} | 实例: ${runtimeName} | ${reused ? '复用现有' : '新创建'} | ${stopped ? '已自动销毁' : '保留运行'}）`,
           '',
           formatExecOutput(execOutcome),
         ].join('\n'),
@@ -736,19 +757,19 @@ async function handleColabStopRuntime(args = {}) {
   const errors = [];
 
   if (stopAll) {
-    const active = await listAssignments({ interactive: true });
+    const active = await listRuntimes({ interactive: true });
     for (const rt of active) {
-      if (!rt.endpoint) continue;
+      if (!rt.name) continue;
       try {
-        await unassignRuntime(rt.endpoint);
-        stoppedList.push(rt.endpoint);
+        await deleteRuntime(rt.name, { allowMissing: true });
+        stoppedList.push(rt.name);
       } catch (err) {
-        errors.push(`${rt.endpoint}: ${err.message}`);
+        errors.push(`${rt.name}: ${err.message}`);
       }
     }
   } else {
-    await unassignRuntime(targetRuntime);
-    stoppedList.push(targetRuntime);
+    const delRes = await deleteRuntime(targetRuntime, { allowMissing: true });
+    stoppedList.push(delRes.runtime);
   }
 
   const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
@@ -758,7 +779,7 @@ async function handleColabStopRuntime(args = {}) {
       : '当前没有需要销毁的活跃运行时。';
 
   return {
-    content: [{ type: 'text', text: formatBalanceText(snapshot, prefix) }],
+    content: [{ type: 'text', text: formatStatusText(snapshot, prefix) }],
     structuredContent: {
       ...snapshot,
       stoppedRuntimes: stoppedList,
@@ -770,7 +791,23 @@ async function handleColabStopRuntime(args = {}) {
 async function handleUiGetState() {
   const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
   return {
-    content: [{ type: 'text', text: formatBalanceText(snapshot) }],
+    content: [{ type: 'text', text: formatStatusText(snapshot) }],
+    structuredContent: {
+      ...snapshot,
+      oauth: getOAuthSessionStatus(),
+    },
+  };
+}
+
+async function handleUiSaveOAuthConfig(args = {}) {
+  await saveOAuthConfig({
+    client_id: args.client_id,
+    client_secret: args.client_secret,
+    quota_project: args.quota_project,
+  });
+  const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
+  return {
+    content: [{ type: 'text', text: '已保存自有 GCP OAuth 凭据。' }],
     structuredContent: {
       ...snapshot,
       oauth: getOAuthSessionStatus(),
@@ -784,7 +821,7 @@ async function handleUiOAuthStart() {
     waitForCompletion: false,
   });
   return {
-    content: [{ type: 'text', text: '已生成 Google OAuth 授权链接，请由宿主拉起浏览器完成授权。' }],
+    content: [{ type: 'text', text: '已生成 Google OAuth 2.0 授权链接。' }],
     structuredContent: started,
   };
 }
@@ -793,7 +830,7 @@ async function handleUiOAuthComplete(args = {}) {
   await completeBrowserOAuthManual(args.code_or_url);
   const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
   return {
-    content: [{ type: 'text', text: 'Google OAuth 授权已完成，已刷新最新剩余额度。' }],
+    content: [{ type: 'text', text: 'Google OAuth 授权已完成，已刷新最新状态。' }],
     structuredContent: {
       ...snapshot,
       oauth: getOAuthSessionStatus(),
@@ -806,7 +843,7 @@ async function handleUiOAuthStatus() {
   if (oauth.status === 'success') {
     const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
     return {
-      content: [{ type: 'text', text: 'Google OAuth 登录成功，已刷新最新剩余额度。' }],
+      content: [{ type: 'text', text: 'Google OAuth 登录成功，已刷新最新状态。' }],
       structuredContent: {
         ...snapshot,
         oauth,
@@ -823,11 +860,11 @@ async function handleUiLogout() {
   const cleared = await clearCredentials();
   const { snapshot } = await fetchDashboardSnapshot({ interactive: false });
   return {
-    content: [{ type: 'text', text: '已退出登录并清除本地持久化凭证。' }],
+    content: [{ type: 'text', text: '已退出登录并清除本地持久化令牌。' }],
     structuredContent: {
       ...snapshot,
       cleared,
-      initialTab: 'login',
+      initialTab: 'overview',
     },
   };
 }
@@ -836,12 +873,15 @@ async function dispatchToolCall(name, args) {
   switch (name) {
     case 'colab_open_settings':
       return handleColabOpenSettings(args);
+    case 'colab_configure_oauth':
+      return handleColabConfigureOAuth(args);
     case 'colab_login':
       return handleColabLogin();
     case 'colab_logout':
       return handleColabLogout();
+    case 'colab_status':
     case 'colab_balance':
-      return handleColabBalance();
+      return handleColabStatus();
     case 'colab_list_specs':
       return handleColabListSpecs();
     case 'colab_auto_run':
@@ -856,6 +896,8 @@ async function dispatchToolCall(name, args) {
       return handleColabStopRuntime(args);
     case 'colab_ui_get_state':
       return handleUiGetState();
+    case 'colab_ui_save_oauth_config':
+      return handleUiSaveOAuthConfig(args);
     case 'colab_ui_oauth_start':
       return handleUiOAuthStart();
     case 'colab_ui_oauth_status':
@@ -941,14 +983,11 @@ async function handleRequest(msg) {
             resources: [
               {
                 uri: DASHBOARD_URI,
-                name: 'Colab Control 设置与算力仪表盘',
-                description: 'Google Colab 零配置登录、CCU 余额、消耗速率、卡型可用时长与一键启停控制面板',
+                name: 'Colab Control 官方 API 状态与授权面板',
+                description:
+                  '配置用户自有 GCP OAuth 凭据、管理 Google Colab 官方 REST API 授权、查看订阅层级、可用硬件规格与活跃运行时',
                 mimeType: DASHBOARD_MIME_TYPE,
-                _meta: {
-                  ui: {
-                    prefersBorder: false,
-                  },
-                },
+                _meta: { ui: { prefersBorder: false } },
               },
             ],
           });
@@ -968,11 +1007,7 @@ async function handleRequest(msg) {
                 uri: DASHBOARD_URI,
                 mimeType: DASHBOARD_MIME_TYPE,
                 text: renderDashboardHtml(),
-                _meta: {
-                  ui: {
-                    prefersBorder: false,
-                  },
-                },
+                _meta: { ui: { prefersBorder: false } },
               },
             ],
           });

@@ -1,21 +1,42 @@
-# Colab Control — Google Antigravity 零配置原生 Colab 算力控制插件
+# Colab Control — 基于 Google 官方 Colab REST API 的第三方算力控制插件
 
-`colab-control`（v2.1.0）是一个**零外部依赖、零手动配置、全平台兼容（Windows / macOS / Linux）**的 Google Antigravity 原生插件，支持在左侧边栏「插件」面板带专属图标直接打开「额度与授权」界面，点击「1. 发起 Google 授权」即可拉起浏览器登录并实时查看剩余 CCU 额度、调度 GPU/TPU 算力、通过原生 WebSocket 远程执行 Python 代码以及直传大文件。
+`colab-control`（v3.0.0）是一个**零外部 npm 依赖、全平台兼容（Windows / macOS / Linux）**的独立第三方 MCP / Antigravity 插件，完全基于 Google 官方发布的 [Colab REST API (`colaboratory.googleapis.com`)](https://developers.google.com/colab/api/reference/rest) 与标准 OAuth 2.0 授权实现，支持查询订阅等级与可用硬件规格、调度 GPU/TPU 运行时、通过授权 Jupyter WebSocket 远程执行 Python 代码及直传大文件。
+
+> **免责与合规声明**：本项目为独立个人/第三方开源工具，与 Google 无任何官方关联。插件不内置任何第三方或官方扩展的 OAuth 密钥，也不调用任何非公开内部接口。使用本项目需严格遵守 [Google Colab Additional Terms of Service](https://colab.research.google.com/terms) 与 [Google Colab FAQ](https://research.google.com/colaboratory/faq.html)（仅限本人账号自用，禁止用于 SSH 穿透、远程代理、文件托管、挖矿、多账号绕过配额或向第三方转授算力）。
 
 ## 核心特性
 
-- **零配置自动弹网页登录**：安装即用，无需手动填写 `COLAB_ACCESS_TOKEN`、OAuth Client ID、Secret 或 GCP Quota Project。首次调用 `colab_balance`、`colab_auto_run` 等任意工具时，自动拉起系统默认浏览器完成 Google OAuth 2.0（PKCE + `127.0.0.1` 本地回调）授权，自动保存 `access_token` 与 `refresh_token` 至 `${PLUGIN_DATA}/auth.json` 并支持过期静默续期。
-- **原生 `tun/m/` 后端直连**：参考 `googlecolab/google-colab-cli`，直接对接 `https://colab.research.google.com/tun/m/`（`ccu-info`、`assignments`、`assign`、`unassign`）与 `https://colab.pa.googleapis.com/v1/user-info`，无需启用任何 GCP 项目计费配额头。
-- **零外部依赖**：纯 Node.js（>= 18 ESM，内置 `fetch` 与原生 `WebSocket`）实现，无需 `npm install`、`uv` 或 Python，客户端或 CLI 升级零配置丢失。
-- **智能算力调度**：支持余额门槛保护、优先复用同规格实例、`L4 -> T4` 自动回退、传 `session` 复用远端 Python Kernel 状态，以及 `finally` 自动销毁防扣费。
-- **大文件直传**：基于运行时代理 `/api/contents/` 与 `/files/` 接口直传，上传超过 30MB 自动分片。
-- **原生设置页与余额可视化仪表盘**：内置符合 MCP Apps `2026-01-26` 规范的交互式面板（`ui://colab-control/dashboard`），支持侧边栏 `aux_pane` 与全局 `global` 入口，展示账号登录状态、剩余 CCU 额度、消耗速率、各卡型可用时长条形图与一键启停；同时为 CLI 提供 Unicode 进度条降级输出。
+- **100% 官方 API 控制面**：全面对接 `https://colaboratory.googleapis.com/v1beta`（`getSubscription`、`runtimespecs.list`、`runtimes.list`、`runtimes.create`、`runtimes.get`、`runtimes.delete`）及标准 `v1/operations` 轮询，支持 `requestId` 幂等与 `429/503` 指数退避重试。
+- **合规 OAuth 2.0 认证（双模式）**：
+  - **自有 GCP OAuth 2.0（Desktop App）**：通过面板、环境变量或 `colab_configure_oauth` 填入用户自有 Google Cloud 项目的 `client_id`、`client_secret` 与 `quota_project`（`x-goog-user-project`），使用标准 PKCE + `127.0.0.1` 本地回调登录，令牌以 `0600` 权限保存在 `${PLUGIN_DATA}/auth.json`。
+  - **兼容官方 `google-colab-cli` 登录态**：若本机已通过官方 `google-colab-cli` 登录，可自动只读复用 `~/.config/colab-cli/token.json` 并在内存中静默刷新令牌（不修改 CLI 文件）。
+- **零外部依赖**：纯 Node.js（>= 22 ESM，内置 `fetch` 与原生 `WebSocket`）实现，无需 `npm install` 或 Python 运行时。
+- **授权数据面与大文件直传**：使用官方 `connectionInfo` 返回的 `url` 与短期 `X-Colab-Runtime-Proxy-Token`（到期前自动通过 `runtimes.get` 续期），通过标准 Jupyter WebSocket 执行代码，并通过 `GET /files/{path}` 与 `PUT /api/contents/{path}` 直传大文件（上传超过 30MB 自动分片）。
+- **原生可视化面板**：内置符合 MCP Apps `2026-01-26` 规范的交互式控制中心（`ui://colab-control/dashboard`），支持侧边栏 `aux_pane` 与全局入口，一站式配置 OAuth 凭据、查看订阅等级/可用硬件规格及启停活跃实例。
+
+## 前置配置（3 步）
+
+### 方式 A：使用自有 Google Cloud OAuth 凭据（推荐）
+
+1. 在 [Google Cloud Console](https://console.cloud.google.com/) 选择或创建一个项目，启用 **Google Colab API**（`colaboratory.googleapis.com`）。
+2. 前往 **APIs & Services → Credentials**，创建一个 **OAuth 2.0 Client ID**（应用类型选 **Desktop app**），获取 `Client ID` 和 `Client Secret`。
+3. 打开插件侧边栏面板（或设置环境变量 `COLAB_OAUTH_CLIENT_ID`、`COLAB_OAUTH_CLIENT_SECRET`、`COLAB_QUOTA_PROJECT`），填入上述凭据与项目 ID，点击「发起 Google 授权」即可。
+
+### 方式 B：复用官方 `google-colab-cli` 登录态
+
+在终端安装并登录官方 CLI 后，无需重复配置 Client ID（建议同时设置环境变量 `COLAB_QUOTA_PROJECT` 为您的 GCP 项目 ID）：
+
+```bash
+pip install google-colab-cli
+colab --auth oauth2 sessions
+```
 
 ## 目录结构
 
 ```text
 Antigravity-Colab-Plugin-Prompt/
 ├── README.md
+├── LICENSE
 └── colab-control/
     ├── plugin.json
     ├── mcp_config.json
@@ -40,32 +61,3 @@ agy plugin validate --strict ./colab-control
 agy plugin install ./colab-control
 agy plugin list
 ```
-
-安装完成后插件即自动处于 `enabled` 状态，直接在对话中说「查看 Colab 算力余额」或「打开 Colab 设置面板」即可触发浏览器一键登录。
-
-## 提供的工具
-
-| 工具名 | 说明 |
-| :--- | :--- |
-| `colab_open_settings` | 打开可视化设置与剩余额度面板（支持左侧边栏 `global` 与右侧边栏 `aux_pane` 入口） |
-| `colab_login` | 显式触发零配置 Google OAuth 2.0 浏览器登录 |
-| `colab_logout` | 退出登录并清除 `${PLUGIN_DATA}/auth.json` |
-| `colab_balance` | 查询 CCU 余额、消耗速率、订阅等级与活跃实例（未登录自动弹浏览器，渲染仪表盘） |
-| `colab_list_specs` | 列出当前账号可申请的 CPU/GPU/TPU 规格与订阅等级 |
-| `colab_auto_run` | 一键自动登录、查余额、复用/开卡（默认 L4 回退 T4）、执行代码、自动销毁 |
-| `colab_create_runtime` | 按卡型（`T4` / `L4` / `A100` / `H100` / `G4` / `TPU_V5E1` / `TPU_V6E1` / `CPU`）创建运行时 |
-| `colab_exec` | 通过原生 Jupyter WebSocket 在指定运行时中执行 Python（支持传 `session` 复用 Kernel） |
-| `colab_transfer_file` | 本地与 Colab 运行时间上传/下载文件（>30MB 自动分片） |
-| `colab_stop_runtime` | 销毁单个或全部活跃运行时并刷新余额 |
-
-## Windows 本地代理提示
-
-若在 Windows 上使用本地代理访问 Google 服务，请在启动 Antigravity 的环境或系统环境变量中配置（Node.js 24 原生内置 `fetch` 需设置 `NODE_USE_ENV_PROXY=1` 才会读取代理变量）：
-
-```powershell
-$env:HTTP_PROXY  = "http://127.0.0.1:7890"
-$env:HTTPS_PROXY = "http://127.0.0.1:7890"
-$env:NODE_USE_ENV_PROXY = "1"
-```
-
-（请将 `7890` 替换为你本地代理的实际端口。）

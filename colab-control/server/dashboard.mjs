@@ -1,21 +1,13 @@
 export const DASHBOARD_URI = 'ui://colab-control/dashboard';
 export const DASHBOARD_MIME_TYPE = 'text/html;profile=mcp-app';
 
-export const CARD_RATES = [
-  { id: 'T4', label: 'T4 GPU', rate: 1.15 },
-  { id: 'L4', label: 'L4 GPU', rate: 1.75 },
-  { id: 'TPU_V5E1', label: 'TPU v5e-1', rate: 2.9 },
-  { id: 'A100_40G', label: 'A100 40G', rate: 5.4 },
-  { id: 'A100_80G', label: 'A100 80G', rate: 7.5 },
-];
-
 export function renderDashboardHtml() {
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Colab Control · 算力控制中心</title>
+  <title>Colab Control · 官方 API 算力控制中心</title>
   <style>
     :root {
       color-scheme: light dark;
@@ -25,8 +17,8 @@ export function renderDashboardHtml() {
       --text: var(--color-text-primary, #1f2328);
       --text-muted: var(--color-text-secondary, #59636e);
       --border: var(--color-border-primary, #d0d7de);
-      --accent: #1a73e8;
-      --accent-hover: #1557b0;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
       --green: #1a7f37;
       --yellow: #bf8700;
       --red: #cf222e;
@@ -71,8 +63,8 @@ export function renderDashboardHtml() {
       --text: var(--color-text-primary, #1f2328);
       --text-muted: var(--color-text-secondary, #59636e);
       --border: var(--color-border-primary, #d0d7de);
-      --accent: #1a73e8;
-      --accent-hover: #1557b0;
+      --accent: #2563eb;
+      --accent-hover: #1d4ed8;
       --green: #1a7f37;
       --yellow: #bf8700;
       --red: #cf222e;
@@ -89,10 +81,7 @@ export function renderDashboardHtml() {
       line-height: 1.5;
     }
 
-    .app-shell {
-      max-width: 880px;
-      margin: 0 auto;
-    }
+    .app-shell { max-width: 880px; margin: 0 auto; }
 
     .header {
       display: flex;
@@ -102,35 +91,22 @@ export function renderDashboardHtml() {
       margin-bottom: 12px;
       flex-wrap: wrap;
     }
-    .brand {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-    }
+    .brand { display: flex; align-items: center; gap: 10px; }
     .brand-icon {
       width: 34px;
       height: 34px;
       border-radius: 9px;
-      background: linear-gradient(135deg, #F9AB00, #E37400);
+      background: linear-gradient(135deg, #2563eb, #0f766e);
       display: flex;
       align-items: center;
       justify-content: center;
       color: #fff;
       font-weight: 800;
-      font-size: 14px;
+      font-size: 13px;
       flex-shrink: 0;
-      box-shadow: 0 2px 6px rgba(227, 116, 0, 0.28);
     }
-    .brand-title {
-      font-size: 15px;
-      font-weight: 700;
-      margin: 0;
-    }
-    .brand-sub {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin: 0;
-    }
+    .brand-title { font-size: 15px; font-weight: 700; margin: 0; }
+    .brand-sub { font-size: 12px; color: var(--text-muted); margin: 0; }
 
     .badge {
       display: inline-flex;
@@ -166,11 +142,7 @@ export function renderDashboardHtml() {
       cursor: pointer;
     }
     .tab-btn:hover { color: var(--text); background: var(--bg-card); }
-    .tab-btn.active {
-      color: var(--accent);
-      background: var(--bg-card);
-      border-color: var(--border);
-    }
+    .tab-btn.active { color: var(--accent); background: var(--bg-card); border-color: var(--border); }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
@@ -189,19 +161,8 @@ export function renderDashboardHtml() {
       margin-bottom: 10px;
       flex-wrap: wrap;
     }
-    .card-title {
-      font-size: 14px;
-      font-weight: 700;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    .btn-row {
-      display: flex;
-      align-items: center;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
+    .card-title { font-size: 14px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+    .btn-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
     .btn {
       appearance: none;
@@ -222,11 +183,7 @@ export function renderDashboardHtml() {
     .btn-danger { color: var(--red); border-color: color-mix(in srgb, var(--red) 45%, var(--border)); }
     .btn-danger:hover:not(:disabled) { background: color-mix(in srgb, var(--red) 10%, transparent); color: var(--red); border-color: var(--red); }
 
-    .hint {
-      font-size: 12px;
-      color: var(--text-muted);
-      margin: 0 0 10px 0;
-    }
+    .hint { font-size: 12px; color: var(--text-muted); margin: 0 0 10px 0; }
 
     .kpi-grid {
       display: grid;
@@ -234,78 +191,38 @@ export function renderDashboardHtml() {
       gap: 10px;
       margin-bottom: 12px;
     }
-    @media (max-width: 560px) {
-      .kpi-grid { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 560px) { .kpi-grid { grid-template-columns: 1fr; } }
     .kpi-box {
       background: var(--bg);
       border: 1px solid var(--border);
       border-radius: 9px;
       padding: 10px 12px;
     }
-    .kpi-label {
-      font-size: 11px;
-      color: var(--text-muted);
-      margin-bottom: 3px;
-    }
-    .kpi-value {
-      font-size: 21px;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-    }
-    .kpi-unit {
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--text-muted);
-      margin-left: 4px;
-    }
-    .progress-track {
-      height: 7px;
-      border-radius: 999px;
-      background: var(--bg-subtle);
-      margin-top: 7px;
-      overflow: hidden;
-    }
-    .progress-bar {
-      height: 100%;
-      border-radius: 999px;
-      transition: width 0.25s ease;
-    }
+    .kpi-label { font-size: 11px; color: var(--text-muted); margin-bottom: 3px; }
+    .kpi-value { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+    .kpi-unit { font-size: 12px; font-weight: 500; color: var(--text-muted); margin-left: 4px; }
 
-    .bar-list { display: flex; flex-direction: column; gap: 7px; }
-    .bar-row {
-      display: grid;
-      grid-template-columns: 92px 1fr 78px;
+    .spec-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .chip {
+      display: inline-flex;
       align-items: center;
-      gap: 8px;
-      font-size: 12px;
+      gap: 4px;
+      padding: 3px 9px;
+      border-radius: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      border: 1px solid var(--border);
+      background: var(--bg);
     }
-    .bar-name { font-weight: 600; }
-    .bar-track {
-      height: 8px;
-      border-radius: 999px;
-      background: var(--bg-subtle);
-      overflow: hidden;
-    }
-    .bar-fill {
-      height: 100%;
-      border-radius: 999px;
-      background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, var(--green)));
-    }
-    .bar-hours {
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-      color: var(--text-muted);
-    }
+    .chip.eligible { color: var(--green); border-color: color-mix(in srgb, var(--green) 40%, var(--border)); }
+    .chip.ineligible { color: var(--text-muted); opacity: 0.65; }
 
     .kv-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 8px;
     }
-    @media (max-width: 560px) {
-      .kv-grid { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 560px) { .kv-grid { grid-template-columns: 1fr; } }
     .kv-item {
       padding: 8px 10px;
       border-radius: 8px;
@@ -313,12 +230,28 @@ export function renderDashboardHtml() {
       border: 1px solid var(--border);
     }
     .kv-k { font-size: 11px; color: var(--text-muted); }
-    .kv-v {
-      font-size: 12px;
-      font-weight: 600;
-      margin-top: 2px;
-      word-break: break-all;
+    .kv-v { font-size: 12px; font-weight: 600; margin-top: 2px; word-break: break-all; }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
     }
+    .field label { display: block; font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+    .input {
+      width: 100%;
+      padding: 6px 10px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font);
+      font-size: 12px;
+    }
+    .input:focus { outline: none; border-color: var(--accent); }
+    .input-row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .input-row .input { flex: 1; min-width: 220px; }
 
     .oauth-box {
       margin-top: 12px;
@@ -337,23 +270,6 @@ export function renderDashboardHtml() {
       color: var(--text-muted);
       word-break: break-all;
     }
-    .input-row {
-      display: flex;
-      gap: 8px;
-      flex-wrap: wrap;
-    }
-    .input {
-      flex: 1;
-      min-width: 220px;
-      padding: 6px 10px;
-      border-radius: 7px;
-      border: 1px solid var(--border);
-      background: var(--bg-card);
-      color: var(--text);
-      font-family: var(--font);
-      font-size: 12px;
-    }
-    .input:focus { outline: none; border-color: var(--accent); }
 
     .runtime-list { display: flex; flex-direction: column; gap: 8px; }
     .runtime-item {
@@ -383,16 +299,23 @@ export function renderDashboardHtml() {
     .status-bar.visible { display: block; }
     .status-bar.error { color: var(--red); }
     .status-bar.success { color: var(--green); }
+
+    .footer-note {
+      margin-top: 10px;
+      font-size: 11px;
+      color: var(--text-muted);
+      text-align: center;
+    }
   </style>
 </head>
 <body>
   <div class="app-shell">
     <header class="header">
       <div class="brand">
-        <div class="brand-icon">Co</div>
+        <div class="brand-icon">CC</div>
         <div>
           <h1 class="brand-title">Colab Control · 算力控制中心</h1>
-          <p class="brand-sub">零配置 OAuth 授权、实时 CCU 余额监控与 GPU/TPU 调度</p>
+          <p class="brand-sub">基于官方 colaboratory.googleapis.com REST API 与用户自有 OAuth 2.0</p>
         </div>
       </div>
       <div class="btn-row">
@@ -402,60 +325,85 @@ export function renderDashboardHtml() {
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab-btn active" data-tab="overview" role="tab">额度与授权</button>
+      <button class="tab-btn active" data-tab="overview" role="tab">状态与授权</button>
       <button class="tab-btn" data-tab="runtimes" role="tab">实例与算力</button>
     </nav>
 
-    <!-- Tab 1: 额度与授权（默认首屏） -->
+    <!-- Tab 1: 状态与授权 -->
     <section id="tab-overview" class="tab-panel active">
       <div class="card">
         <div class="card-header">
-          <div class="card-title">
-            <span>账号与剩余额度</span>
+          <div class="card-title"><span>订阅与可用硬件规格</span></div>
+          <div class="btn-row">
+            <button id="openColabQuotaBtn" class="btn">在 Colab 网页查看 CCU 余额</button>
+            <button id="refreshBtn" class="btn">刷新状态</button>
           </div>
-          <button id="refreshBtn" class="btn">刷新额度</button>
         </div>
-        <p id="quotaHint" class="hint">
-          点击下方「1. 发起 Google 授权」完成登录，授权后自动展示实时 CCU 余额与各卡型可用时长。
+        <p id="statusHint" class="hint">
+          请先配置您自己的 GCP Desktop OAuth 凭据（或在终端通过官方 google-colab-cli 登录），授权后自动加载订阅等级、可用加速器与活跃实例。
         </p>
 
         <div class="kpi-grid">
           <div class="kpi-box">
-            <div class="kpi-label">剩余计算单元 (CCU)</div>
-            <div class="kpi-value"><span id="balanceVal">--</span><span class="kpi-unit">CCU</span></div>
-            <div class="progress-track"><div id="balanceBar" class="progress-bar" style="width:0%"></div></div>
+            <div class="kpi-label">Colab 订阅等级</div>
+            <div class="kpi-value"><span id="tierVal">--</span></div>
           </div>
           <div class="kpi-box">
-            <div class="kpi-label">当前消耗速率</div>
-            <div class="kpi-value"><span id="rateVal">--</span><span class="kpi-unit">CU/h</span></div>
-            <div id="etaText" class="kpi-label" style="margin-top:6px;margin-bottom:0">预计续航: --</div>
+            <div class="kpi-label">可用加速器规格</div>
+            <div class="kpi-value"><span id="eligibleCountVal">--</span><span class="kpi-unit">项</span></div>
           </div>
           <div class="kpi-box">
-            <div class="kpi-label">活跃实例数</div>
+            <div class="kpi-label">活跃运行时</div>
             <div class="kpi-value"><span id="activeVal">--</span><span class="kpi-unit">台</span></div>
-            <div id="updatedText" class="kpi-label" style="margin-top:6px;margin-bottom:0">等待同步…</div>
+            <div id="updatedText" class="kpi-label" style="margin-top:4px;margin-bottom:0">等待同步…</div>
           </div>
         </div>
 
-        <div id="cardBars" class="bar-list"></div>
+        <div id="specChips" class="spec-chips"></div>
       </div>
 
       <div class="card">
         <div class="card-header">
-          <div class="card-title"><span>Google 账号授权</span></div>
+          <div class="card-title"><span>1. 自有 GCP OAuth 2.0 凭据配置</span></div>
+          <span id="oauthCfgBadge" class="badge warn">未配置</span>
+        </div>
+        <p class="hint">
+          本插件不内置任何第三方或官方扩展密钥。请在您自己的 Google Cloud 项目中启用 <code>colaboratory.googleapis.com</code> 并创建桌面端 OAuth 凭据后填入下方（仅保存在本地插件数据目录，权限 0600）。
+        </p>
+        <div class="form-grid">
+          <div class="field">
+            <label for="cfgClientId">OAuth Client ID</label>
+            <input id="cfgClientId" class="input" type="text" placeholder="xxxx.apps.googleusercontent.com" />
+          </div>
+          <div class="field">
+            <label for="cfgClientSecret">OAuth Client Secret</label>
+            <input id="cfgClientSecret" class="input" type="password" placeholder="GOCSPX-..." />
+          </div>
+          <div class="field">
+            <label for="cfgQuotaProject">GCP Quota Project ID（推荐填写，对应 x-goog-user-project）</label>
+            <input id="cfgQuotaProject" class="input" type="text" placeholder="my-gcp-project-id" />
+          </div>
+        </div>
+        <div class="btn-row">
+          <button id="saveOAuthCfgBtn" class="btn btn-primary">保存 OAuth 凭据</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title"><span>2. Google 账号授权</span></div>
           <div class="btn-row">
-            <button id="startOAuthBtn" class="btn btn-primary">1. 发起 Google 授权</button>
-            <button id="authManageBtn" class="btn">授权管理</button>
+            <button id="startOAuthBtn" class="btn btn-primary">发起 Google 授权</button>
             <button id="logoutBtn" class="btn btn-danger" style="display:none">退出登录</button>
           </div>
         </div>
         <p class="hint">
-          点击「1. 发起 Google 授权」在浏览器中登录 Google 账号并同意授权，完成后自动回调保存凭证并支持无感续期，无需填写 Client ID、Token 或 GCP 项目 ID。
+          支持两种合规方式：点击「发起 Google 授权」使用上述自有 GCP 凭据登录，或在终端执行官方 <code>google-colab-cli</code> 登录（自动只读复用 <code>~/.config/colab-cli/token.json</code>）。
         </p>
 
         <div class="kv-grid">
           <div class="kv-item">
-            <div class="kv-k">Google 账号</div>
+            <div class="kv-k">Google 账号 / 来源</div>
             <div id="setEmailVal" class="kv-v">未授权</div>
           </div>
           <div class="kv-item">
@@ -463,11 +411,11 @@ export function renderDashboardHtml() {
             <div id="setTokenVal" class="kv-v">未配置</div>
           </div>
           <div class="kv-item">
-            <div class="kv-k">自动续期 (Refresh Token)</div>
-            <div id="setRefreshVal" class="kv-v">未启用</div>
+            <div class="kv-k">Quota Project</div>
+            <div id="setQuotaVal" class="kv-v">未设置</div>
           </div>
           <div class="kv-item">
-            <div class="kv-k">持久化存储路径</div>
+            <div class="kv-k">凭据文件路径</div>
             <div id="setPathVal" class="kv-v">--</div>
           </div>
         </div>
@@ -510,6 +458,7 @@ export function renderDashboardHtml() {
           <div class="card-title"><span>快捷启动算力</span></div>
         </div>
         <div class="btn-row">
+          <button class="btn" data-accel="CPU">启动 CPU</button>
           <button class="btn btn-primary" data-accel="T4">启动 T4</button>
           <button class="btn btn-primary" data-accel="L4">启动 L4</button>
           <button class="btn" data-accel="A100">启动 A100</button>
@@ -519,14 +468,15 @@ export function renderDashboardHtml() {
     </section>
 
     <div id="statusBar" class="status-bar"></div>
+    <div class="footer-note">
+      独立第三方工具，与 Google 无官方关联 · 仅调用官方 colaboratory.googleapis.com API · 使用请遵守 Google Colab 服务条款与 FAQ
+    </div>
   </div>
 
   <script>
     (function () {
-      const CARD_RATES = ${JSON.stringify(CARD_RATES)};
       let rpcId = 1;
       const pending = new Map();
-      let busy = false;
       let oauthPollTimer = null;
       let latestAuthUrl = '';
 
@@ -586,7 +536,6 @@ export function renderDashboardHtml() {
       }
 
       function setBusy(state) {
-        busy = state;
         document.querySelectorAll('button').forEach((btn) => {
           if (btn.classList.contains('tab-btn')) return;
           btn.disabled = state;
@@ -606,112 +555,118 @@ export function renderDashboardHtml() {
         const authed = Boolean(auth.authenticated);
         const authBadge = document.getElementById('authBadge');
         if (authed) {
-          authBadge.textContent = auth.email || (auth.isExpired ? 'Token 待续期' : '已授权');
+          const srcLabel = auth.authSource === 'colab-cli' ? ' (CLI)' : '';
+          authBadge.textContent = (auth.email || '已授权') + srcLabel;
           authBadge.className = 'badge ' + (auth.isExpired && !auth.hasRefreshToken ? 'warn' : 'ok');
         } else {
           authBadge.textContent = '未授权';
           authBadge.className = 'badge warn';
         }
 
-        document.getElementById('quotaHint').style.display = authed ? 'none' : 'block';
-        document.getElementById('logoutBtn').style.display = authed ? 'inline-flex' : 'none';
+        const cfgBadge = document.getElementById('oauthCfgBadge');
+        if (auth.oauthConfigured) {
+          cfgBadge.textContent = '已配置 (' + (auth.oauthClientIdMasked || 'OK') + ')';
+          cfgBadge.className = 'badge ok';
+        } else if (auth.authSource === 'colab-cli') {
+          cfgBadge.textContent = '使用 colab-cli 令牌';
+          cfgBadge.className = 'badge ok';
+        } else {
+          cfgBadge.textContent = '未配置';
+          cfgBadge.className = 'badge warn';
+        }
 
-        document.getElementById('setEmailVal').textContent = auth.email || (authed ? '已授权账号' : '未授权');
+        document.getElementById('statusHint').style.display = authed ? 'none' : 'block';
+        document.getElementById('logoutBtn').style.display =
+          authed && auth.authSource === 'plugin-oauth' ? 'inline-flex' : 'none';
+
+        const sourceText =
+          auth.authSource === 'colab-cli'
+            ? '官方 colab-cli 只读复用'
+            : auth.authSource === 'plugin-oauth'
+              ? '自有 GCP OAuth 2.0'
+              : '未授权';
+        document.getElementById('setEmailVal').textContent =
+          (auth.email ? auth.email + ' · ' : '') + sourceText;
         document.getElementById('setTokenVal').textContent = authed ? auth.maskedToken : '未配置';
-        document.getElementById('setRefreshVal').textContent = auth.hasRefreshToken
-          ? '已启用' + (auth.expiresAt ? '（过期: ' + new Date(auth.expiresAt).toLocaleString() + '）' : '')
-          : '未启用';
+        document.getElementById('setQuotaVal').textContent = auth.quotaProject || '未设置';
         document.getElementById('setPathVal').textContent = auth.authPath || '--';
+
+        const quotaInput = document.getElementById('cfgQuotaProject');
+        if (!quotaInput.value && auth.quotaProject) {
+          quotaInput.value = auth.quotaProject;
+        }
       }
 
       function renderData(data) {
         if (!data || typeof data !== 'object') return;
-        if (data.auth) {
-          renderAuth(data.auth);
+        if (data.auth) renderAuth(data.auth);
+        if (data.initialTab === 'runtimes') switchTab('runtimes');
+        else if (data.initialTab === 'overview' || data.initialTab === 'login') switchTab('overview');
+
+        const tier = data.subscriptionTier || '--';
+        document.getElementById('tierBadge').textContent = tier;
+        document.getElementById('tierVal').textContent = tier;
+
+        const specs = Array.isArray(data.runtimeSpecs) ? data.runtimeSpecs : [];
+        const eligible = specs.filter((s) => s.eligible);
+        document.getElementById('eligibleCountVal').textContent =
+          specs.length > 0 ? String(eligible.length) : '--';
+
+        const chipsEl = document.getElementById('specChips');
+        if (specs.length === 0) {
+          chipsEl.innerHTML = '';
+        } else {
+          chipsEl.innerHTML = specs
+            .map((s) => {
+              const shapeTag = s.shape && s.shape.includes('HIGH') ? ' · High-Mem' : '';
+              return (
+                '<span class="chip ' +
+                (s.eligible ? 'eligible' : 'ineligible') +
+                '">' +
+                (s.eligible ? '✓ ' : '× ') +
+                escapeHtml(s.accelerator + shapeTag) +
+                '</span>'
+              );
+            })
+            .join('');
         }
-        if (data.initialTab === 'runtimes') {
-          switchTab('runtimes');
-        } else if (data.initialTab === 'overview' || data.initialTab === 'login') {
-          switchTab('overview');
-        }
 
-        const hasBalanceFields =
-          data.currentBalance !== undefined ||
-          data.subscriptionTier !== undefined ||
-          Array.isArray(data.runtimes);
+        const runtimes = Array.isArray(data.runtimes) ? data.runtimes : [];
+        document.getElementById('activeVal').textContent = String(runtimes.length);
+        document.getElementById('updatedText').textContent = data.updatedAt
+          ? '同步于 ' + new Date(data.updatedAt).toLocaleTimeString()
+          : '等待同步…';
 
-        if (hasBalanceFields) {
-          const balance = Number(data.currentBalance ?? 0);
-          const rate = Number(data.consumptionRateHourly ?? 0);
-          const runtimes = Array.isArray(data.runtimes) ? data.runtimes : [];
-          const activeCount = Number(data.assignmentsCount ?? runtimes.length);
-          const tier = data.subscriptionTier || 'Free';
+        const listEl = document.getElementById('runtimeList');
+        const stopAllBtn = document.getElementById('stopAllBtn');
+        stopAllBtn.style.display = runtimes.length > 0 ? 'inline-flex' : 'none';
 
-          document.getElementById('tierBadge').textContent = tier;
-          document.getElementById('balanceVal').textContent = balance.toFixed(2);
-          document.getElementById('rateVal').textContent = rate.toFixed(2);
-          document.getElementById('activeVal').textContent = String(activeCount);
-          document.getElementById('updatedText').textContent = data.updatedAt
-            ? '更新于 ' + new Date(data.updatedAt).toLocaleTimeString()
-            : '已同步';
-
-          const etaEl = document.getElementById('etaText');
-          if (rate > 0 && balance > 0) {
-            etaEl.textContent = '按当前速率续航约 ' + (balance / rate).toFixed(1) + ' 小时';
-          } else {
-            etaEl.textContent = rate > 0 ? '余额不足' : '当前无持续扣费';
-          }
-
-          const pct = Math.max(0, Math.min(100, (balance / 100) * 100));
-          const bar = document.getElementById('balanceBar');
-          bar.style.width = pct.toFixed(1) + '%';
-          bar.style.background = balance < 5 ? 'var(--red)' : balance < 20 ? 'var(--yellow)' : 'var(--green)';
-
-          const estimates = Array.isArray(data.estimatedHours) && data.estimatedHours.length
-            ? data.estimatedHours
-            : CARD_RATES.map((c) => ({
-                id: c.id,
-                label: c.label,
-                rate: c.rate,
-                hours: balance > 0 ? Number((balance / c.rate).toFixed(1)) : 0,
-              }));
-
-          const maxHours = Math.max(1, ...estimates.map((e) => Number(e.hours || 0)));
-          const barsEl = document.getElementById('cardBars');
-          barsEl.innerHTML = estimates.map((item) => {
-            const hrs = Number(item.hours || 0);
-            const w = Math.max(2, Math.min(100, (hrs / maxHours) * 100));
-            return (
-              '<div class="bar-row">' +
-                '<span class="bar-name">' + escapeHtml(item.label) + '</span>' +
-                '<div class="bar-track"><div class="bar-fill" style="width:' + w.toFixed(1) + '%"></div></div>' +
-                '<span class="bar-hours">' + hrs.toFixed(1) + ' h</span>' +
-              '</div>'
-            );
-          }).join('');
-
-          const stopAllBtn = document.getElementById('stopAllBtn');
-          stopAllBtn.style.display = runtimes.length > 0 ? 'inline-flex' : 'none';
-
-          const listEl = document.getElementById('runtimeList');
-          if (runtimes.length === 0) {
-            listEl.innerHTML = '<div class="empty">当前没有活跃的 Colab 运行时实例。</div>';
-          } else {
-            listEl.innerHTML = runtimes.map((rt) => {
-              const id = rt.endpoint || rt.name || rt.id || 'unknown';
-              const accel = rt.accelerator || 'CPU';
-              const shape = rt.machineShape === 1 ? 'High-RAM' : 'Standard';
+        if (runtimes.length === 0) {
+          listEl.innerHTML = '<div class="empty">当前没有活跃运行的 Colab 实例。</div>';
+        } else {
+          listEl.innerHTML = runtimes
+            .map((rt) => {
+              const expText = rt.expireTime
+                ? ' · Token 过期: ' + new Date(rt.expireTime).toLocaleTimeString()
+                : '';
               return (
                 '<div class="runtime-item">' +
-                  '<div class="runtime-meta">' +
-                    '<div class="runtime-name" title="' + escapeHtml(id) + '">' + escapeHtml(id) + '</div>' +
-                    '<div class="runtime-sub">' + escapeHtml(accel) + ' · ' + escapeHtml(shape) + '</div>' +
-                  '</div>' +
-                  '<button class="btn btn-danger" data-stop="' + escapeHtml(id) + '">释放销毁</button>' +
+                '<div class="runtime-meta">' +
+                '<div class="runtime-name">' + escapeHtml(rt.name || rt.endpoint) + '</div>' +
+                '<div class="runtime-sub">加速器: ' +
+                escapeHtml(rt.accelerator || 'CPU') +
+                ' · 状态: ' +
+                escapeHtml(rt.state || 'RUNNING') +
+                escapeHtml(expText) +
+                '</div>' +
+                '</div>' +
+                '<button class="btn btn-danger" data-stop="' +
+                escapeHtml(rt.name || rt.endpoint) +
+                '">销毁</button>' +
                 '</div>'
               );
-            }).join('');
-          }
+            })
+            .join('');
         }
 
         if (data.warning) {
@@ -720,43 +675,27 @@ export function renderDashboardHtml() {
         reportSize();
       }
 
-      async function callTool(name, args, { silent = false } = {}) {
-        if (busy && !silent) return null;
-        if (!silent) {
-          setBusy(true);
-          setStatus('正在执行 ' + name + ' …');
+      async function callTool(name, args) {
+        const res = await sendRequest('tools/call', { name, arguments: args || {} });
+        if (res && res.isError) {
+          const errText =
+            (res.content && res.content[0] && res.content[0].text) || '工具调用失败';
+          throw new Error(errText);
         }
-        try {
-          const res = await sendRequest('tools/call', { name, arguments: args || {} });
-          if (res && res.isError) {
-            const msg = (res.content && res.content[0] && res.content[0].text) || '调用失败';
-            if (!silent) setStatus(msg, 'error');
-            return res;
-          }
-          if (res && res.structuredContent) {
-            renderData(res.structuredContent);
-          }
-          if (!silent) setStatus('操作已完成', 'success');
-          return res;
-        } catch (err) {
-          if (!silent) {
-            setStatus('调用失败: ' + (err && err.message ? err.message : String(err)), 'error');
-          }
-          return null;
-        } finally {
-          if (!silent) setBusy(false);
-        }
+        return res;
       }
 
-      async function openExternalUrl(url) {
-        if (!url) return;
+      async function refreshState() {
         try {
-          await sendRequest('ui/open-link', { url });
-          return;
-        } catch {
-          // 降级使用 window.open
+          setBusy(true);
+          const res = await callTool('colab_ui_get_state', {});
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('状态已刷新。', 'success');
+        } catch (err) {
+          setStatus('刷新失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
         }
-        window.open(url, '_blank', 'noopener,noreferrer');
       }
 
       function stopOAuthPolling() {
@@ -766,158 +705,221 @@ export function renderDashboardHtml() {
         }
       }
 
-      async function pollOAuthStatusOnce() {
-        const res = await callTool('colab_ui_oauth_status', {}, { silent: true });
-        const sc = res && res.structuredContent;
-        if (!sc || !sc.oauth) return;
-        const st = sc.oauth.status;
-        if (st === 'success') {
-          stopOAuthPolling();
-          document.getElementById('oauthPendingBox').classList.remove('visible');
-          document.getElementById('manualCodeInput').value = '';
-          setStatus('Google 授权成功，已自动刷新最新剩余额度！', 'success');
-        } else if (st === 'error') {
-          stopOAuthPolling();
-          document.getElementById('oauthPendingMsg').textContent = sc.oauth.error || 'OAuth 授权失败';
-          setStatus(sc.oauth.error || 'OAuth 授权失败', 'error');
+      async function pollOAuthOnce() {
+        try {
+          const res = await callTool('colab_ui_oauth_status', {});
+          const sc = res && res.structuredContent;
+          if (!sc || !sc.oauth) return;
+          if (sc.oauth.status === 'success') {
+            stopOAuthPolling();
+            document.getElementById('oauthPendingBox').classList.remove('visible');
+            renderData(sc);
+            setStatus('Google 授权成功，已同步官方 Colab API 状态。', 'success');
+          } else if (sc.oauth.status === 'error') {
+            stopOAuthPolling();
+            setStatus('授权失败: ' + (sc.oauth.error || '未知错误'), 'error');
+          }
+        } catch {
+          // ignore transient poll errors
         }
       }
 
-      async function startZeroConfigOAuth() {
-        const res = await callTool('colab_ui_oauth_start', {});
-        const sc = res && res.structuredContent;
-        if (res && !res.isError && sc && sc.authUrl) {
-          latestAuthUrl = sc.authUrl;
-          document.getElementById('oauthUrlText').textContent = sc.authUrl;
-          document.getElementById('oauthPendingMsg').textContent =
-            '已拉起默认浏览器，请在网页中登录 Google 账号并点击允许…';
-          document.getElementById('oauthPendingBox').classList.add('visible');
-          await openExternalUrl(sc.authUrl);
-          stopOAuthPolling();
-          oauthPollTimer = setInterval(pollOAuthStatusOnce, 2000);
-          reportSize();
-        }
+      function openExternalUrl(url) {
+        if (!url) return;
+        sendRequest('ui/open-link', { url }).catch(() => {
+          window.open(url, '_blank', 'noopener,noreferrer');
+        });
       }
+
+      function reportSize() {
+        const height = Math.max(document.body.scrollHeight, 360);
+        sendNotification('ui/notifications/size-changed', { height });
+      }
+
+      window.addEventListener('message', (event) => {
+        const msg = event.data;
+        if (!msg || msg.jsonrpc !== '2.0') return;
+        if (msg.id !== undefined && pending.has(msg.id)) {
+          const { resolve, reject } = pending.get(msg.id);
+          pending.delete(msg.id);
+          if (msg.error) reject(new Error(msg.error.message || 'RPC error'));
+          else resolve(msg.result);
+          return;
+        }
+        if (msg.method === 'ui/notifications/tool-result' && msg.params) {
+          if (msg.params.structuredContent) renderData(msg.params.structuredContent);
+        } else if (msg.method === 'ui/notifications/host-context-changed' && msg.params) {
+          applyHostContext(msg.params);
+        }
+      });
 
       document.querySelectorAll('.tab-btn').forEach((btn) => {
         btn.addEventListener('click', () => switchTab(btn.getAttribute('data-tab')));
       });
 
-      document.getElementById('startOAuthBtn').addEventListener('click', startZeroConfigOAuth);
-      document.getElementById('authManageBtn').addEventListener('click', () => {
-        openExternalUrl('https://myaccount.google.com/permissions');
+      document.getElementById('openColabQuotaBtn').addEventListener('click', () => {
+        openExternalUrl('https://colab.research.google.com/');
+      });
+      document.getElementById('refreshBtn').addEventListener('click', refreshState);
+      document.getElementById('refreshRuntimesBtn').addEventListener('click', refreshState);
+
+      document.getElementById('saveOAuthCfgBtn').addEventListener('click', async () => {
+        const client_id = document.getElementById('cfgClientId').value.trim();
+        const client_secret = document.getElementById('cfgClientSecret').value.trim();
+        const quota_project = document.getElementById('cfgQuotaProject').value.trim();
+        if (!client_id || !client_secret) {
+          setStatus('请同时填写您自己 GCP 项目的 OAuth Client ID 和 Client Secret。', 'error');
+          return;
+        }
+        try {
+          setBusy(true);
+          const res = await callTool('colab_ui_save_oauth_config', {
+            client_id,
+            client_secret,
+            quota_project,
+          });
+          document.getElementById('cfgClientSecret').value = '';
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('自有 GCP OAuth 凭据已保存至本地，现在可以点击「发起 Google 授权」。', 'success');
+        } catch (err) {
+          setStatus('保存凭据失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
+        }
       });
 
-      async function refreshAll() {
-        await callTool('colab_ui_get_state', {});
-      }
-      document.getElementById('refreshBtn').addEventListener('click', refreshAll);
-      document.getElementById('refreshRuntimesBtn').addEventListener('click', refreshAll);
-
-      document.getElementById('stopAllBtn').addEventListener('click', () => {
-        callTool('colab_stop_runtime', { stop_all: true });
+      document.getElementById('startOAuthBtn').addEventListener('click', async () => {
+        try {
+          setBusy(true);
+          const res = await callTool('colab_ui_oauth_start', {});
+          const sc = res && res.structuredContent;
+          if (sc && sc.authUrl) {
+            latestAuthUrl = sc.authUrl;
+            document.getElementById('oauthUrlText').textContent = sc.authUrl;
+            document.getElementById('oauthPendingBox').classList.add('visible');
+            openExternalUrl(sc.authUrl);
+            stopOAuthPolling();
+            oauthPollTimer = setInterval(pollOAuthOnce, 2000);
+            setStatus('已发起 Google OAuth 2.0 授权，请在浏览器中完成同意。', '');
+          }
+        } catch (err) {
+          setStatus(err.message, 'error');
+        } finally {
+          setBusy(false);
+          reportSize();
+        }
       });
 
-      document.querySelectorAll('[data-accel]').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const accelerator = btn.getAttribute('data-accel');
-          await callTool('colab_create_runtime', { accelerator });
-          await callTool('colab_ui_get_state', {});
-        });
+      document.getElementById('openOAuthLinkBtn').addEventListener('click', () => {
+        openExternalUrl(latestAuthUrl);
       });
 
-      document.getElementById('runtimeList').addEventListener('click', (e) => {
-        const target = e.target.closest('[data-stop]');
-        if (!target) return;
-        const runtime = target.getAttribute('data-stop');
-        callTool('colab_stop_runtime', { runtime });
-      });
-
-      document.getElementById('logoutBtn').addEventListener('click', async () => {
-        stopOAuthPolling();
-        document.getElementById('oauthPendingBox').classList.remove('visible');
-        await callTool('colab_ui_logout', {});
-      });
-
-      document.getElementById('checkOAuthBtn').addEventListener('click', pollOAuthStatusOnce);
-      document.getElementById('openOAuthLinkBtn').addEventListener('click', () => openExternalUrl(latestAuthUrl));
       document.getElementById('copyOAuthLinkBtn').addEventListener('click', async () => {
         if (!latestAuthUrl) return;
         try {
           await navigator.clipboard.writeText(latestAuthUrl);
-          setStatus('授权链接已复制到剪贴板。', 'success');
+          setStatus('已复制授权链接，请粘贴到浏览器打开。', 'success');
         } catch {
           setStatus('复制失败，请手动选中上方链接复制。', 'error');
         }
       });
 
+      document.getElementById('checkOAuthBtn').addEventListener('click', pollOAuthOnce);
+
       document.getElementById('submitCodeBtn').addEventListener('click', async () => {
-        const codeOrUrl = document.getElementById('manualCodeInput').value.trim();
-        if (!codeOrUrl) {
-          setStatus('请先粘贴跳转后的完整 URL 或 code', 'error');
+        const val = document.getElementById('manualCodeInput').value.trim();
+        if (!val) {
+          setStatus('请先粘贴回调 URL 或授权码 (code)。', 'error');
           return;
         }
-        const res = await callTool('colab_ui_oauth_complete', { code_or_url: codeOrUrl });
-        if (res && !res.isError) {
+        try {
+          setBusy(true);
+          const res = await callTool('colab_ui_oauth_complete', { code_or_url: val });
           stopOAuthPolling();
           document.getElementById('oauthPendingBox').classList.remove('visible');
           document.getElementById('manualCodeInput').value = '';
-          setStatus('授权已完成，已刷新最新剩余额度！', 'success');
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('手动授权成功，已同步官方 Colab API 状态。', 'success');
+        } catch (err) {
+          setStatus('手动授权失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
         }
       });
 
-      window.addEventListener('message', (event) => {
-        const msg = event.data;
-        if (!msg || typeof msg !== 'object' || msg.jsonrpc !== '2.0') return;
-
-        if (msg.id !== undefined && pending.has(msg.id)) {
-          const { resolve, reject } = pending.get(msg.id);
-          pending.delete(msg.id);
-          if (msg.error) reject(new Error(msg.error.message || 'RPC Error'));
-          else resolve(msg.result);
-          return;
-        }
-
-        if (msg.method === 'ping' && msg.id !== undefined) {
-          postRpc({ jsonrpc: '2.0', id: msg.id, result: {} });
-          return;
-        }
-
-        if (msg.method === 'ui/notifications/host-context-changed') {
-          applyHostContext(msg.params);
-          return;
-        }
-
-        if (msg.method === 'ui/notifications/tool-result') {
-          const payload = msg.params && (msg.params.structuredContent || (msg.params.result && msg.params.result.structuredContent));
-          if (payload) renderData(payload);
+      document.getElementById('logoutBtn').addEventListener('click', async () => {
+        try {
+          setBusy(true);
+          const res = await callTool('colab_ui_logout', {});
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('已退出登录并清除本地持久化令牌。', 'success');
+        } catch (err) {
+          setStatus('退出失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
         }
       });
 
-      function reportSize() {
-        const rect = document.documentElement.getBoundingClientRect();
-        sendNotification('ui/notifications/size-changed', {
-          width: Math.ceil(rect.width),
-          height: Math.ceil(document.body.scrollHeight + 4),
+      document.getElementById('stopAllBtn').addEventListener('click', async () => {
+        try {
+          setBusy(true);
+          setStatus('正在销毁全部活跃实例…', '');
+          const res = await callTool('colab_stop_runtime', { stop_all: true });
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('已清空全部活跃实例。', 'success');
+        } catch (err) {
+          setStatus('清空失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      document.getElementById('runtimeList').addEventListener('click', async (ev) => {
+        const btn = ev.target.closest('button[data-stop]');
+        if (!btn) return;
+        const rtName = btn.getAttribute('data-stop');
+        try {
+          setBusy(true);
+          setStatus('正在销毁运行时 ' + rtName + '…', '');
+          const res = await callTool('colab_stop_runtime', { runtime: rtName });
+          if (res && res.structuredContent) renderData(res.structuredContent);
+          setStatus('已销毁运行时 ' + rtName + '。', 'success');
+        } catch (err) {
+          setStatus('销毁失败: ' + err.message, 'error');
+        } finally {
+          setBusy(false);
+        }
+      });
+
+      document.querySelectorAll('button[data-accel]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const accel = btn.getAttribute('data-accel');
+          try {
+            setBusy(true);
+            setStatus('正在通过官方 API 启动 ' + accel + ' 运行时…', '');
+            await callTool('colab_create_runtime', { accelerator: accel });
+            await refreshState();
+            setStatus('已启动 ' + accel + ' 运行时。', 'success');
+          } catch (err) {
+            setStatus('启动失败: ' + err.message, 'error');
+          } finally {
+            setBusy(false);
+          }
         });
-      }
-
-      const ro = new ResizeObserver(() => reportSize());
-      ro.observe(document.body);
+      });
 
       sendRequest('ui/initialize', {
-        protocolVersion: '2026-01-26',
-        appInfo: { name: 'colab-control-dashboard', version: '2.1.0' },
+        appInfo: { name: 'colab-control-dashboard', version: '3.0.0' },
         appCapabilities: {},
+        protocolVersion: '2026-01-26',
       })
-        .then((res) => {
-          if (res && res.hostContext) applyHostContext(res.hostContext);
+        .then((initRes) => {
+          if (initRes && initRes.hostContext) applyHostContext(initRes.hostContext);
           sendNotification('ui/notifications/initialized', {});
-          reportSize();
-          callTool('colab_ui_get_state', {}, { silent: true });
+          refreshState();
         })
         .catch(() => {
-          // 独立预览模式忽略握手失败
+          refreshState();
         });
     })();
   </script>

@@ -1,12 +1,12 @@
 {
   "name": "colab-control",
   "displayName": "Colab Control",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "logo": "assets/logo.svg",
-  "description": "Google Colab 零配置原生算力控制插件：左侧边栏点击即看剩余 CCU 额度并一键发起 Google 授权，基于原生 tun/m 后端调度 GPU/TPU、远程执行 Python 及直传大文件。",
+  "description": "基于 Google 官方 Colab REST API (colaboratory.googleapis.com) 的第三方算力控制插件：使用用户自有 GCP OAuth 2.0 凭据或官方 CLI 令牌，查询订阅等级与可用硬件规格、调度 GPU/TPU、执行 Python 代码并直传大文件。",
   "suggestedPrompts": [
-    "查看当前 Colab 算力余额、活跃实例与各卡型预估可用时长",
-    "打开 Colab 设置与剩余额度面板，完成浏览器一键登录并查看额度",
+    "查看当前 Colab 订阅等级、可用 GPU/TPU 规格与活跃运行时",
+    "打开 Colab 控制面板，配置我的 GCP OAuth 凭据并完成授权",
     "用 L4 GPU 自动运行一段 PyTorch 基准测试，跑完自动销毁实例"
   ]
 }
