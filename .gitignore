@@ -52,3 +52,11 @@ m4/lt~obsolete.m4
 # can automatically generate from config.status script
 # (which is called by configure script))
 Makefile
+
+gemini-bridge/node_modules/
+gemini-bridge/config.json
+gemini-bridge/oauth-store.json
+gemini-bridge/mcp-oauth-passphrase.txt
+gemini-bridge/current-public-url.txt
+gemini-bridge/*.log
+

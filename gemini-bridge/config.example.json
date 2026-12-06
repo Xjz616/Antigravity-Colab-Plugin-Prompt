@@ -1,0 +1,10 @@
+{
+  "host": "127.0.0.1",
+  "port": 28791,
+  "publicDomain": "colab.example.com",
+  "secretPath": "/mcp-REPLACE_WITH_32_HEX_RANDOM",
+  "oauthEnabled": true,
+  "requireBearerHeader": false,
+  "bearerToken": "",
+  "colabServerScript": "../colab-control/server/index.mjs"
+}
